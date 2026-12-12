@@ -34,6 +34,11 @@
     "Show password": "إظهار كلمة المرور",
     "Sign in": "تسجيل الدخول",
     "Prototype demo accounts": "حسابات تجريبية للنموذج الأولي",
+    "Reset demo data": "إعادة ضبط البيانات التجريبية",
+    "Reset demo data? This will discard all changes to books, borrowers and loans.":
+      "هل تريد إعادة ضبط البيانات التجريبية؟ ستفقد جميع التغييرات على الكتب والمستعيرين والاستعارات.",
+    "Demo data restored.": "تمت استعادة البيانات التجريبية.",
+    "Could not reset demo data.": "تعذّرت إعادة ضبط البيانات التجريبية.",
     "Invalid username or password.": "اسم المستخدم أو كلمة المرور غير صحيحة.",
 
     // navigation + page headers

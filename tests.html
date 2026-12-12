@@ -15,14 +15,15 @@
 <div id="app"></div>
 <div id="toast" class="toast"></div>
 <div id="results"><h1>UniLib prototype – automated UI tests</h1><ul id="list"></ul><p id="sum"></p></div>
-<script>
-  // Start every run from clean seed data.
-  try { localStorage.clear(); sessionStorage.clear(); } catch (e) {}
-  window.confirm = () => true;
-</script>
 <script src="js/data.js"></script>
 <script src="js/app.js"></script>
 <script>
+// Run against clean demo data and restore the previous library and session afterwards.
+const savedLibrary = localStorage.getItem(KEY);
+const savedSession = sessionStorage.getItem("unilib-session");
+db = structuredClone(SEED);
+window.confirm = () => true;
+
 const results = [];
 function check(id, name, fn) {
   let ok = false, msg = "";
@@ -109,10 +110,28 @@ check("TC-10", "Borrower cannot open admin pages", () => {
   return q("main h1").textContent === "Browse books";
 });
 
+check("TC-11", "Reset restores the original library and all demo logins", () => {
+  setSession(null); route();
+  db.books.pop();
+  db.borrowers[0].name = "Changed name";
+  db.loans = [];
+  save();
+  q("#resetDemo").click();
+  const original = JSON.stringify(SEED);
+  if (JSON.stringify(db) !== original || localStorage.getItem(KEY) !== original) return false;
+  return DEMO_ACCOUNTS.every(account => {
+    login(account.username, account.password);
+    return getSession()?.username === account.username && !!q("main");
+  });
+});
+
 const passed = results.filter(r => r.ok).length;
 document.getElementById("sum").textContent = `${passed} / ${results.length} tests passed`;
 document.title = `${passed}/${results.length} passed`;
-try { localStorage.clear(); sessionStorage.clear(); } catch (e) {}
+if (savedLibrary === null) localStorage.removeItem(KEY);
+else localStorage.setItem(KEY, savedLibrary);
+if (savedSession === null) sessionStorage.removeItem("unilib-session");
+else sessionStorage.setItem("unilib-session", savedSession);
 </script>
 </body>
 </html>
