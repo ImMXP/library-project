@@ -1,13 +1,16 @@
-// UniLib – Sprint 1 clickable prototype. Data lives in localStorage (mock only).
+// UniLib – prototype data lives in localStorage.
 const KEY = "unilib-data-v1";
 const LOAN_DAYS = 14;
 
 function load() {
   try { const d = JSON.parse(localStorage.getItem(KEY)); if (d) return d; } catch (e) { }
-  return JSON.parse(JSON.stringify(SEED));
+  return structuredClone(SEED);
 }
 let db = load();
-function save() { try { localStorage.setItem(KEY, JSON.stringify(db)); } catch (e) { } }
+function save(data = db) {
+  try { localStorage.setItem(KEY, JSON.stringify(data)); return true; }
+  catch (e) { return false; }
+}
 
 function getSession() { try { return JSON.parse(sessionStorage.getItem("unilib-session")); } catch (e) { return null; } }
 function setSession(s) { try { s ? sessionStorage.setItem("unilib-session", JSON.stringify(s)) : sessionStorage.removeItem("unilib-session"); } catch (e) { } }
@@ -26,11 +29,19 @@ const borrower = id => db.borrowers.find(b => b.id === id);
 const activeLoans = bookId => db.loans.filter(l => l.bookId === bookId && (l.status === "Borrowed" || l.status === "Requested")).length;
 const available = b => b.copies - activeLoans(b.id);
 const isOverdue = l => l.status === "Borrowed" && l.due && l.due < today();
-const COLORS = ["#1e5a8a", "#0f766e", "#7c3aed", "#b45309", "#be123c", "#4d7c0f", "#0369a1", "#a16207"];
 
 const bookCover = b => b.cover || (b.isbn ? `https://covers.openlibrary.org/b/isbn/${b.isbn.replace(/-/g, "")}-L.jpg` : "");
 
 function toast(msg) { const t = $("#toast"); t.textContent = msg; t.classList.add("show"); clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove("show"), 1800); }
+
+const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+
+// Animate explicit filter changes without replaying the effect on each search keystroke.
+function revealResults(selector) {
+  if (reducedMotion.matches) return;
+  $(selector).animate([{ opacity: 0.45, transform: "translateY(5px)" }, { opacity: 1, transform: "none" }],
+    { duration: 180, easing: "ease-out" });
+}
 
 function statusPill(l) {
   if (isOverdue(l)) return `<span class="pill p-bad">Overdue</span>`;
@@ -59,8 +70,14 @@ function openReader(bookId) {
       </div>
     </div>`;
   document.body.appendChild(modal);
-  modal.querySelector("#closeReader").onclick = () => modal.remove();
-  modal.onclick = e => { if (e.target === modal) modal.remove(); };
+  const close = () => {
+    if (reducedMotion.matches) return modal.remove();
+    modal.inert = true;
+    const fade = modal.animate({ opacity: 0 }, { duration: 140, easing: "ease-in", fill: "forwards" });
+    fade.onfinish = fade.oncancel = () => modal.remove();
+  };
+  modal.querySelector("#closeReader").onclick = close;
+  modal.onclick = e => { if (e.target === modal) close(); };
 }
 
 // ---------- Login ----------
@@ -72,6 +89,16 @@ const LI = {
   ext: `<svg viewBox="0 0 24 24"><path d="M14 4h6v6M20 4l-9 9"/><path d="M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></svg>`,
   info: `<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></svg>`
 };
+function resetDemoData() {
+  if (!confirm("Reset demo data? This will discard all changes to books, borrowers and loans.")) return;
+  const original = structuredClone(SEED);
+  if (!save(original)) return toast("Could not reset demo data.");
+  db = original;
+  setSession(null);
+  renderLogin();
+  toast("Demo data restored.");
+}
+
 function renderLogin() {
   $("#app").innerHTML = `
   <div class="gp">
@@ -95,10 +122,12 @@ function renderLogin() {
       </form>
       <div class="gp-note">${LI.info}<div><b>Prototype demo accounts</b>
         Borrower: s441001 / 1234 &nbsp;·&nbsp; s441002 / 1234<br>
-        Admin: admin / admin123</div></div>
+        Admin: admin / admin123
+        <button type="button" class="gp-reset" id="resetDemo">Reset demo data</button></div></div>
     </div></div>
     <footer class="gp-foot"><div class="gp-in"><span>© 2026 Umm Al-Qura University. All rights reserved.</span><b>UniLib · University Library Borrowing</b></div></footer>
   </div>`;
+  $("#resetDemo").onclick = resetDemoData;
   $(".gp-eye").onclick = () => { const p = $("#p"); p.type = p.type === "password" ? "text" : "password"; };
   $("#lf").onsubmit = e => {
     e.preventDefault();
@@ -108,21 +137,6 @@ function renderLogin() {
     location.hash = acc.role === "admin" ? "#/admin/dashboard" : "#/me/catalog";
     route();
   };
-}
-
-// ---------- Shell ----------
-function shell(user, links, current, body) {
-  $("#app").innerHTML = `
-  <div class="top">
-    <div class="logo"><span class="mark">U</span>UniLib</div>
-    <div class="who"><span class="role">${user.role === "admin" ? "Admin" : "Borrower"}</span>${esc(user.name)}
-      <button class="btn ghost small" id="logout">Sign out</button></div>
-  </div>
-  <div class="shell">
-    <nav class="side">${links.map(([h, t]) => `<a href="#/${h}" class="${h === current ? "on" : ""}">${t}</a>`).join("")}</nav>
-    <main>${body}</main>
-  </div>`;
-  $("#logout").onclick = () => { setSession(null); location.hash = ""; route(); };
 }
 
 // ---------- Admin (UQU portal style, scoped under .adm) ----------
@@ -249,7 +263,7 @@ function adminBooks(u) {
       const b = book(x.dataset.e);
       ["id", "title", "author", "category", "copies", "isbn", "pdfUrl"].forEach(k => { if (f[k]) f[k].value = b[k] || ""; });
       $("#bsave").textContent = "Save changes"; $("#bft").textContent = "Edit book"; $("#bcancel").hidden = false;
-      form.scrollIntoView({ behavior: "smooth", block: "center" }); f.title.focus();
+      form.scrollIntoView({ behavior: reducedMotion.matches ? "instant" : "smooth", block: "center" }); f.title.focus();
     });
     document.querySelectorAll("[data-d]").forEach(x => x.onclick = () => {
       if (activeLoans(x.dataset.d)) return toast("Cannot delete: book has active loans.");
@@ -331,7 +345,7 @@ function adminLoans(u) {
   const match = (l, k) => !k || (k === "Overdue" ? isOverdue(l) : l.status === k);
   const draw = () => {
     $("#fs").innerHTML = TABS.map(([k, t]) => `<button type="button" role="tab" aria-selected="${k === s}" class="${k === s ? "on" : ""}" data-s="${k}">${t}<i>${db.loans.filter(l => match(l, k)).length}</i></button>`).join("");
-    document.querySelectorAll("[data-s]").forEach(x => x.onclick = () => { s = x.dataset.s; draw(); });
+    document.querySelectorAll("[data-s]").forEach(x => x.onclick = () => { s = x.dataset.s; draw(); revealResults("#lt"); });
     const q = $("#lq").value.toLowerCase();
     const rows = db.loans.filter(l => match(l, s) && ((book(l.bookId)?.title || "") + (borrower(l.borrowerId)?.name || "") + (borrower(l.borrowerId)?.studentId || "")).toLowerCase().includes(q));
     $("#lt").innerHTML = loanTable(rows, true);
@@ -429,7 +443,7 @@ function meCatalog(u) {
     });
   };
   $("#q").oninput = draw;
-  $("#c").onchange = draw;
+  $("#c").onchange = () => { draw(); revealResults("#bk"); };
   draw();
 }
 
@@ -461,7 +475,7 @@ function meLoans(u) {
   const draw = () => {
     const list = allMine();
     $("#mfs").innerHTML = TABS.map(([k, t]) => `<button type="button" role="tab" aria-selected="${k === statusTab}" class="${k === statusTab ? "on" : ""}" data-ms="${k}">${t}<i>${list.filter(l => match(l, k)).length}</i></button>`).join("");
-    document.querySelectorAll("[data-ms]").forEach(x => x.onclick = () => { statusTab = x.dataset.ms; draw(); });
+    document.querySelectorAll("[data-ms]").forEach(x => x.onclick = () => { statusTab = x.dataset.ms; draw(); revealResults("#mlt"); });
 
     const rows = list.filter(l => match(l, statusTab));
     $("#mlt").innerHTML = rows.length ? `<div class="tbl"><table>
@@ -484,7 +498,7 @@ function meLoans(u) {
     document.querySelectorAll("[data-read]").forEach(btn => btn.onclick = () => openReader(btn.dataset.read));
   };
 
-  document.querySelectorAll("[data-lf]").forEach(x => x.onclick = () => { statusTab = x.dataset.lf; draw(); });
+  document.querySelectorAll("[data-lf]").forEach(x => x.onclick = () => { statusTab = x.dataset.lf; draw(); revealResults("#mlt"); });
   draw();
 }
 
