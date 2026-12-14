@@ -37,3 +37,4 @@ html[dir=rtl] .adm .book .t,html[dir=rtl] .adm .book .a,html[dir=rtl] .adm td b,
 
 /* Arabic font is a little taller – stop the tab bar from showing a scrollbar */
 html[dir=rtl] .adm-tabs{overflow-y:hidden}
+html[dir=rtl] .adm .bar #csv{margin-left:0;margin-right:auto}

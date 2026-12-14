@@ -167,6 +167,69 @@ check("TC-17", "PDF books are in the catalog and open in the reader", () => {
   return pdfs.length >= 3 && ok;
 });
 
+check("TC-18", "Admin edits a borrower; a duplicate student ID is rejected", () => {
+  fresh(); login("admin", "admin123"); go("#/admin/borrowers");
+  qa("#rt tr").find(r => r.textContent.includes("Khalid Omar")).querySelector("[data-e]").click();
+  submit(q("#rf"), { name: "Khalid O. Saleh", phone: "0599999999" });
+  const edited = borrower("B3").name === "Khalid O. Saleh" && borrower("B3").phone === "0599999999" && db.borrowers.length === 3;
+  qa("#rt tr").find(r => r.textContent.includes("Khalid O. Saleh")).querySelector("[data-e]").click();
+  submit(q("#rf"), { studentId: "441001" });
+  return edited && borrower("B3").studentId === "441003";
+});
+check("TC-19", "A student with an active loan cannot be deleted; one without can", () => {
+  fresh(); login("admin", "admin123"); go("#/admin/borrowers");
+  q('[data-d="B1"]').click();
+  const kept = !!borrower("B1");
+  q('[data-d="B3"]').click();
+  return kept && !borrower("B3") && db.borrowers.length === 2 && db.loans.some(l => l.id === "L4");
+});
+check("TC-20", "Admin resets a student's password to 1234", () => {
+  fresh(); borrower("B2").password = "changed"; save();
+  login("s441002", "1234");
+  const blocked = !q("main");
+  login("admin", "admin123"); go("#/admin/borrowers");
+  q('[data-pw="B2"]').click();
+  login("s441002", "1234");
+  return blocked && borrower("B2").password === "1234" && getSession()?.borrowerId === "B2";
+});
+check("TC-21", "Loan history shows current and previous loans and times late", () => {
+  fresh(); login("admin", "admin123"); go("#/admin/borrowers");
+  q('[data-h="B1"]').click();
+  const n1 = qa(".hist-n .n").map(x => +x.textContent);
+  q('[data-h="B3"]').click();
+  const n3 = qa(".hist-n .n").map(x => +x.textContent);
+  return n1.join() === "2,0,1" && n3.join() === "0,1,1" && q("#hist").textContent.includes("Returned late");
+});
+check("TC-22", "Admin records a loan directly; the same rules as requests apply", () => {
+  fresh(); login("admin", "admin123"); go("#/admin/loans");
+  const n = db.loans.length;
+  q("#df-s").value = "B1"; q("#df-b").value = "BK3"; q("#df").dispatchEvent(new Event("submit", { cancelable: true }));
+  const blocked = db.loans.length === n && q("#df-err").textContent.includes("overdue");
+  q("#df-s").value = "B3"; q("#df-b").value = "BK3"; q("#df").dispatchEvent(new Event("submit", { cancelable: true }));
+  const l = db.loans[db.loans.length - 1];
+  return blocked && db.loans.length === n + 1 && l.borrowerId === "B3" && l.status === "Borrowed" && l.due === addDays(today(), 14) && available(book("BK3")) === 1;
+});
+check("TC-23", "Loans export to CSV with a header, one row per loan and safe cells", () => {
+  fresh();
+  borrower("B2").name = '=HYPERLINK("x"), Sara';
+  const csv = loansCSV(db.loans).replace(/^﻿/, "");
+  const lines = csv.split("\r\n");
+  return lines.length === db.loans.length + 1 && lines[0].startsWith("Loan ID,Book,") && lines.some(x => x.includes('"\'=HYPERLINK(""x""), Sara"')) && lines.some(x => x.endsWith(",Overdue"));
+});
+check("TC-24", "Dashboard lists the 5 most requested books in order", () => {
+  fresh();
+  ["BK2", "BK2", "BK6", "BK6"].forEach((b, i) => db.loans.push({ id: "T" + i, bookId: b, borrowerId: "B3", requested: today(), due: "", status: "Cancelled" }));
+  save(); login("admin", "admin123"); go("#/admin/dashboard");
+  const items = qa(".top5 li");
+  return items.length === 5 && items[0].textContent.includes("Clean Code") && items[0].textContent.includes("3 requests") && items[1].textContent.includes("Introduction to Algorithms");
+});
+check("TC-25", "A newly registered student can sign in with the default password", () => {
+  fresh(); login("admin", "admin123"); go("#/admin/borrowers");
+  submit(q("#rf"), { name: "New Student", studentId: "441777", email: "n@uni.edu.sa", phone: "0500000077" });
+  login("s441777", "1234");
+  return q("main h1")?.textContent === "Browse books" && q(".adm-id b").textContent === "New Student";
+});
+
 const passed = results.filter(r => r.ok).length;
 document.getElementById("sum").textContent = `${passed} / ${results.length} tests passed`;
 document.title = `${passed}/${results.length} passed`;

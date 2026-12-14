@@ -167,6 +167,42 @@
     "You have an overdue book. Return it before requesting new books.": "لديك كتاب متأخر. أعده قبل طلب كتب جديدة.",
     "You have reached the limit of 3 books (borrowed + requested).": "وصلت إلى الحد الأقصى وهو 3 كتب (المُعارة + المطلوبة).",
 
+    // admin: edit / delete / reset password / history (borrowers page)
+    "Edit borrower": "تعديل بيانات المستعير",
+    "Borrower updated": "تم تحديث بيانات المستعير",
+    "Borrower deleted": "تم حذف المستعير",
+    "History": "السجل",
+    "Reset password": "إعادة تعيين كلمة المرور",
+    "Reset this student's password to 1234?": "هل تريد إعادة تعيين كلمة مرور هذا الطالب إلى 1234؟",
+    "Password reset to 1234": "تمت إعادة تعيين كلمة المرور إلى 1234",
+    "Cannot delete: this student has an active loan or pending request.": "لا يمكن الحذف: لدى هذا الطالب استعارة نشطة أو طلب قيد الانتظار.",
+    "Delete this student? Their past loans stay in the loan records.": "هل تريد حذف هذا الطالب؟ ستبقى استعاراته السابقة في سجل الاستعارات.",
+    "Times late": "مرات التأخر",
+    "Current loans": "الاستعارات الحالية",
+    "Previous loans": "الاستعارات السابقة",
+    "Returned late": "أُعيد متأخرًا",
+    "No loans.": "لا توجد استعارات.",
+
+    // admin: record a loan directly + CSV export (loans page)
+    "Record a loan": "تسجيل استعارة",
+    "For a student at the desk, without a request": "لطالب حاضر في المكتبة، بدون طلب مسبق",
+    "Record loan": "تسجيل الاستعارة",
+    "Choose a student": "اختر طالبًا",
+    "Choose a book": "اختر كتابًا",
+    "Choose a student.": "اختر طالبًا.",
+    "Choose a book.": "اختر كتابًا.",
+    "No copies of this book are available.": "لا توجد نسخ متاحة من هذا الكتاب.",
+    "This student already has this book or a pending request for it.": "لدى هذا الطالب هذا الكتاب أو طلب قيد الانتظار عليه.",
+    "This student has an overdue book and cannot borrow until it is returned.": "لدى هذا الطالب كتاب متأخر، ولا يمكنه الاستعارة حتى يعيده.",
+    "This student has reached the limit of 3 books.": "وصل هذا الطالب إلى الحد الأقصى وهو 3 كتب.",
+    "Export CSV": "تصدير CSV",
+    "No loans to export.": "لا توجد استعارات للتصدير.",
+
+    // admin: most requested books (dashboard)
+    "Most requested books": "أكثر الكتب طلبًا",
+    "Top 5 by number of requests": "أعلى 5 كتب حسب عدد الطلبات",
+    "No requests yet.": "لا توجد طلبات بعد.",
+
     // seed categories
     "Library Skills": "مهارات المكتبة",
     "Study Skills": "مهارات الدراسة",
@@ -179,7 +215,7 @@
   };
 
   // Same English word, different Arabic inside table headers
-  const AR_TH = { "Requested": "تاريخ الطلب", "Due": "تاريخ الإرجاع" };
+  const AR_TH = { "Requested": "تاريخ الطلب", "Due": "تاريخ الإرجاع", "Returned": "تاريخ الإعادة" };
 
   // Text that contains numbers, dates or names.
   const PATTERNS = [
@@ -194,7 +230,12 @@
     [/^Overdue books: (\d+)\. Return them as soon as possible; new requests are blocked until you do\.$/, "كتب متأخرة: $1. أعدها في أقرب وقت؛ لن تتمكن من طلب كتب جديدة قبل ذلك."],
     [/^Due within (\d+) days: (\d+)\. Return or renew them soon\.$/, "يستحق الإرجاع خلال $1 أيام: $2. أعدها أو جدّدها قريباً."],
     [/^Borrower: (.*)$/, "المستعير: $1"],
-    [/^Admin: (.*)$/, "المشرف: $1"]
+    [/^Admin: (.*)$/, "المشرف: $1"],
+    [/^Loan history: (.*)$/, "سجل الاستعارات: $1"],
+    [/^(.*) \((\d+) available\)$/, "$1 ($2 متاح)"],
+    [/^Loan recorded\. Due (.+)$/, "تم تسجيل الاستعارة. تاريخ الإرجاع ⁦$1⁩"],
+    [/^Exported (\d+) loans$/, "تم تصدير $1 استعارة"],
+    [/^(\d+) requests?$/, "$1 طلب"]
   ];
 
   const ATTRS = ["placeholder", "title", "aria-label", "alt"];
