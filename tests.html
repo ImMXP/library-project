@@ -62,6 +62,7 @@ check("TC-04", "Borrower searches the catalog by title", () => {
   return qa(".book").length === 1 && q(".book .t").textContent === "Clean Code";
 });
 check("TC-05", "Borrower requests a book and sees it in My loans", () => {
+  login("s441002", "1234");
   q("#q").value = "algorithms"; q("#q").dispatchEvent(new Event("input"));
   q("[data-b]").click();
   const btn = q("[data-b]");
@@ -123,6 +124,47 @@ check("TC-11", "Reset restores the original library and all demo logins", () => 
     login(account.username, account.password);
     return getSession()?.username === account.username && !!q("main");
   });
+});
+
+function fresh() { db = structuredClone(SEED); save(); }
+
+check("TC-12", "Borrower cancels a Requested loan and the copy is freed", () => {
+  fresh(); login("s441002", "1234"); go("#/me/loans");
+  const l = db.loans.find(x => x.id === "L3");
+  q('[data-cancel="L3"]').click();
+  return l.status === "Cancelled" && !q('[data-cancel="L3"]') && available(book("BK2")) === 2;
+});
+check("TC-13", "Loan can be renewed once for 14 days; overdue loan cannot be renewed", () => {
+  fresh(); login("s441001", "1234"); go("#/me/loans");
+  const l = db.loans.find(x => x.id === "L2"), old = l.due;
+  const overdueBlocked = !q('[data-renew="L1"]');
+  q('[data-renew="L2"]').click();
+  return overdueBlocked && l.due === addDays(old, 14) && l.renewed === true && !q('[data-renew="L2"]') && !canRenew(l);
+});
+check("TC-14", "Red alert for overdue and yellow alert for due within 3 days", () => {
+  fresh(); login("s441001", "1234"); go("#/me/loans");
+  return !!q(".alert.bad") && !!q(".alert.warn") && qa("tr.row-bad").length === 1 && qa("tr.row-warn").length === 1;
+});
+check("TC-15", "Student cannot hold more than 3 books and sees a limit message", () => {
+  fresh(); login("s441002", "1234");
+  q("[data-b]:not([disabled])").click(); q("[data-b]:not([disabled])").click();
+  const n = myActive("B2");
+  const msg = q(".alert.warn")?.textContent.includes("limit of 3");
+  const allDisabled = qa("[data-b]").every(b => b.disabled);
+  db.loans.push({ id: "X", bookId: "BK8", borrowerId: "B2", requested: today(), due: "", status: "Requested" });
+  return n === 3 && msg && allDisabled && borrowBlock("B2") === "limit";
+});
+check("TC-16", "Student with an overdue book cannot request new books", () => {
+  fresh(); login("s441001", "1234");
+  return !!q(".alert.bad") && qa("[data-b]").every(b => b.disabled) && borrowBlock("B1") === "overdue";
+});
+check("TC-17", "PDF books are in the catalog and open in the reader", () => {
+  fresh();
+  const pdfs = db.books.filter(b => /^assets\/books\/.+\.pdf$/.test(b.pdfUrl || ""));
+  openReader(pdfs[0].id);
+  const ok = !!q(".reader-box iframe[src$='.pdf']");
+  q("#closeReader").click();
+  return pdfs.length >= 3 && ok;
 });
 
 const passed = results.filter(r => r.ok).length;
