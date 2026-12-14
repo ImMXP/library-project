@@ -151,7 +151,26 @@
     "No digital PDF file is attached to this prototype entry yet. You can attach a PDF link via Admin or enjoy reading the physical copy!":
       "لا يوجد ملف PDF مرفق لهذا الكتاب في النموذج الأولي حتى الآن. يمكن للمشرف إرفاق رابط PDF، أو استمتع بقراءة النسخة الورقية!",
 
+    // renew / cancel / alerts / limits
+    "Cancel request": "إلغاء الطلب",
+    "Cancelled": "ملغي",
+    "Renew +14 days": "تجديد +14 يوماً",
+    "Renewed": "تم التجديد",
+    "Already renewed once": "تم تجديد هذه الاستعارة مرة واحدة سابقاً",
+    "Overdue books cannot be renewed": "لا يمكن تجديد كتاب متأخر",
+    "Due soon": "يقترب موعد الإرجاع",
+    "Due today": "يستحق اليوم",
+    "Due tomorrow": "يستحق غداً",
+    "Cancel this borrow request?": "هل تريد إلغاء طلب الاستعارة هذا؟",
+    "Request cancelled": "تم إلغاء الطلب",
+    "This loan cannot be renewed.": "لا يمكن تجديد هذه الاستعارة.",
+    "You have an overdue book. Return it before requesting new books.": "لديك كتاب متأخر. أعده قبل طلب كتب جديدة.",
+    "You have reached the limit of 3 books (borrowed + requested).": "وصلت إلى الحد الأقصى وهو 3 كتب (المُعارة + المطلوبة).",
+
     // seed categories
+    "Library Skills": "مهارات المكتبة",
+    "Study Skills": "مهارات الدراسة",
+    "Academic Writing": "الكتابة الأكاديمية",
     "Computer Science": "علوم الحاسب",
     "Mathematics": "الرياضيات",
     "Physics": "الفيزياء",
@@ -170,6 +189,10 @@
     [/^(.*) · (\d+) days overdue$/, "$1 · متأخر $2 يوم"],
     [/^(.*) · requested (.+)$/, "$1 · طُلب في ⁦$2⁩"],
     [/^📖 Reading Mode: (.*)$/, "📖 وضع القراءة: $1"],
+    [/^Due in (\d+) days$/, "يتبقى $1 أيام"],
+    [/^Loan renewed until (.+)$/, "تم تجديد الاستعارة حتى ⁦$1⁩"],
+    [/^Overdue books: (\d+)\. Return them as soon as possible; new requests are blocked until you do\.$/, "كتب متأخرة: $1. أعدها في أقرب وقت؛ لن تتمكن من طلب كتب جديدة قبل ذلك."],
+    [/^Due within (\d+) days: (\d+)\. Return or renew them soon\.$/, "يستحق الإرجاع خلال $1 أيام: $2. أعدها أو جدّدها قريباً."],
     [/^Borrower: (.*)$/, "المستعير: $1"],
     [/^Admin: (.*)$/, "المشرف: $1"]
   ];
