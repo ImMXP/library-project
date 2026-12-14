@@ -4,6 +4,7 @@ const LOAN_DAYS = 14;
 const RENEW_DAYS = 14;   // one renewal only
 const MAX_ACTIVE = 3;    // max borrowed + requested books per student
 const SOON_DAYS = 3;     // yellow alert when due in 3 days or fewer
+const DEFAULT_PASSWORD = "1234";   // new students and password resets
 
 function load() {
   try { const d = JSON.parse(localStorage.getItem(KEY)); if (d) return d; } catch (e) { }
@@ -36,6 +37,9 @@ const daysLeft = l => Math.round((new Date(l.due) - new Date(today())) / 864e5);
 const isDueSoon = l => l.status === "Borrowed" && !!l.due && !isOverdue(l) && daysLeft(l) <= SOON_DAYS;
 const canRenew = l => l.status === "Borrowed" && !l.renewed && !isOverdue(l);
 const myActive = id => db.loans.filter(l => l.borrowerId === id && (l.status === "Requested" || l.status === "Borrowed")).length;
+const isActive = l => l.status === "Requested" || l.status === "Borrowed";
+// late = overdue now, or returned after the due date (loans returned before "returned" was saved count as on time)
+const wasLate = l => isOverdue(l) || (l.status === "Returned" && !!l.returned && !!l.due && l.returned > l.due);
 const hasOverdue = id => db.loans.some(l => l.borrowerId === id && isOverdue(l));
 // "" = can borrow, otherwise the reason the student is blocked
 const borrowBlock = id => hasOverdue(id) ? "overdue" : myActive(id) >= MAX_ACTIVE ? "limit" : "";
@@ -116,6 +120,16 @@ function resetDemoData() {
   toast("Demo data restored.");
 }
 
+// Who can sign in: the admin demo account, or a registered student (username = "s" + student ID).
+// A student's password is stored on the borrower record (borrower.password) so the admin can reset it.
+function findAccount(username, password) {
+  const admin = DEMO_ACCOUNTS.find(a => a.role === "admin" && a.username === username && a.password === password);
+  if (admin) return admin;
+  const b = db.borrowers.find(x => "s" + x.studentId === username);
+  if (b && (b.password ?? DEFAULT_PASSWORD) === password) return { username, role: "borrower", name: b.name, borrowerId: b.id };
+  return null;
+}
+
 function renderLogin() {
   $("#app").innerHTML = `
   <div class="gp">
@@ -148,7 +162,7 @@ function renderLogin() {
   $(".gp-eye").onclick = () => { const p = $("#p"); p.type = p.type === "password" ? "text" : "password"; };
   $("#lf").onsubmit = e => {
     e.preventDefault();
-    const acc = DEMO_ACCOUNTS.find(a => a.username === $("#u").value.trim() && a.password === $("#p").value);
+    const acc = findAccount($("#u").value.trim(), $("#p").value);
     if (!acc) { $("#err").textContent = "Invalid username or password."; return; }
     setSession(acc);
     location.hash = acc.role === "admin" ? "#/admin/dashboard" : "#/me/catalog";
@@ -206,12 +220,21 @@ function adminShell(u, current, title, lead, body) {
 
 const searchBox = (id, ph) => `<label class="adm-search">${AI.search}<input id="${id}" type="search" placeholder="${ph}" aria-label="${ph}"></label>`;
 
+// Books with the most loan records (every request or direct loan counts once, whatever happened to it).
+function topRequested(n = 5) {
+  const count = {};
+  db.loans.forEach(l => { count[l.bookId] = (count[l.bookId] || 0) + 1; });
+  return Object.entries(count).map(([id, k]) => ({ b: book(id), k })).filter(x => x.b)
+    .sort((a, b) => b.k - a.k || a.b.title.localeCompare(b.b.title)).slice(0, n);
+}
+
 function adminDashboard(u) {
   const borrowed = db.loans.filter(l => l.status === "Borrowed").length;
   const req = db.loans.filter(l => l.status === "Requested").length;
   const over = db.loans.filter(isOverdue).length;
   const recent = [...db.loans].reverse().slice(0, 5);
   const attention = db.loans.filter(l => l.status === "Requested" || isOverdue(l)).sort((a, b) => isOverdue(b) - isOverdue(a));
+  const top = topRequested(5), max = top[0]?.k || 1;
   const stat = (n, l, icon, cls, go, f) => `<button type="button" class="card stat ${cls}" data-go="${go}" data-f="${f}">
       <span class="stat-ic">${AI[icon]}</span><span><span class="n">${n}</span><span class="l">${l}</span></span><span class="stat-go">${AI.chev}</span></button>`;
   adminShell(u, "admin/dashboard", "Dashboard", "Overview of the library today.", `
@@ -231,7 +254,14 @@ function adminDashboard(u) {
   }).join("")}</ul>` : `<p class="att-ok">${AI.check}All caught up. Nothing needs action.</p>`}
         <a class="btn ghost small att-more" href="#/admin/loans">Open loans ${AI.chev}</a>
       </aside>
-    </div>`);
+    </div>
+    <section class="card top5" aria-labelledby="top5-h"><div class="sec"><h2 id="top5-h">Most requested books</h2><span class="cnt">Top 5 by number of requests</span></div>
+      ${top.length ? `<ol>${top.map((x, i) => `<li><span class="top-r">${i + 1}</span>
+        <div class="top-t"><b>${esc(x.b.title)}</b><small>${esc(x.b.author)}</small></div>
+        <div class="top-bar" aria-hidden="true"><i style="width:${x.k / max * 100}%"></i></div>
+        <span class="top-n">${x.k} ${x.k === 1 ? "request" : "requests"}</span></li>`).join("")}</ol>`
+      : `<p class="att-ok">No requests yet.</p>`}
+    </section>`);
   document.querySelectorAll("[data-go]").forEach(x => x.onclick = () => { loanFilter = x.dataset.f; location.hash = "#/" + x.dataset.go; });
 }
 
@@ -310,35 +340,102 @@ function adminBooks(u) {
 
 function adminBorrowers(u) {
   adminShell(u, "admin/borrowers", "Borrowers", "Register students who can borrow books.", `
-    <section class="card panel"><div class="sec"><h2>Register a borrower</h2></div>
+    <section class="card panel"><div class="sec"><h2 id="rft">Register a borrower</h2></div>
     <form class="form" id="rf">
       <div><label for="rf-n">Full name</label><input id="rf-n" name="name" required></div>
       <div><label for="rf-s">Student ID</label><input id="rf-s" name="studentId" required pattern="[0-9]{6,10}" title="6–10 digits" inputmode="numeric"></div>
       <div><label for="rf-e">Email</label><input id="rf-e" name="email" type="email" required></div>
       <div><label for="rf-p">Phone</label><input id="rf-p" name="phone" type="tel" required></div>
-      <div class="form-btns"><button class="btn">${AI.plus}Register</button></div>
+      <div class="form-btns"><button class="btn" id="rsave">${AI.plus}Register</button><button type="button" class="btn ghost" id="rcancel" hidden>Cancel</button></div>
+      <input type="hidden" name="id">
     </form></section>
+    <div id="hist"></div>
     <div class="sec"><h2>Registered students <span class="cnt" id="rcnt"></span></h2></div>
     <div class="bar">${searchBox("rq", "Search by name or student ID")}</div>
     <div id="rt"></div>`);
+  const form = $("#rf"), f = form.elements;
+  let histId = "";
+  const resetForm = () => { form.reset(); f.id.value = ""; $("#rsave").innerHTML = `${AI.plus}Register`; $("#rft").textContent = "Register a borrower"; $("#rcancel").hidden = true; };
+
+  // Loan history of one student: current loans, previous loans and how many times they were late.
+  const showHistory = id => {
+    histId = id;
+    const b = borrower(id);
+    if (!b) { histId = ""; $("#hist").innerHTML = ""; return; }
+    const mine = db.loans.filter(l => l.borrowerId === id).reverse();
+    const cur = mine.filter(isActive), past = mine.filter(l => !isActive(l)), late = mine.filter(wasLate).length;
+    const table = (list, withReturned) => list.length ? `<div class="tbl"><table><tr><th>Book</th><th>Requested</th><th>Due</th>${withReturned ? "<th>Returned</th>" : ""}<th>Status</th></tr>
+      ${list.map(l => `<tr class="${rowCls(l)}"><td><b>${esc(book(l.bookId)?.title || "—")}</b></td><td>${l.requested}</td><td>${l.due || "—"}${dueNote(l)}</td>
+        ${withReturned ? `<td>${l.returned || "—"}${l.status === "Returned" && wasLate(l) ? `<small class="late">Returned late</small>` : ""}</td>` : ""}<td>${statusPill(l)}</td></tr>`).join("")}</table></div>`
+      : `<div class="card empty">No loans.</div>`;
+    $("#hist").innerHTML = `<section class="card panel hist" aria-labelledby="hist-h">
+      <div class="sec"><h2 id="hist-h">Loan history: ${esc(b.name)}</h2><button type="button" class="btn ghost small" id="hclose">Close</button></div>
+      <div class="hist-n">
+        <div><span class="n">${cur.length}</span><span class="l">Current loans</span></div>
+        <div><span class="n">${past.length}</span><span class="l">Previous loans</span></div>
+        <div class="${late ? "bad" : ""}"><span class="n">${late}</span><span class="l">Times late</span></div>
+      </div>
+      <h3>Current loans</h3>${table(cur, false)}
+      <h3>Previous loans</h3>${table(past, true)}
+    </section>`;
+    $("#hclose").onclick = () => { histId = ""; $("#hist").innerHTML = ""; };
+  };
+
   const draw = () => {
     const q = $("#rq").value.toLowerCase();
     const rows = db.borrowers.filter(b => (b.name + b.studentId + b.email).toLowerCase().includes(q));
     $("#rcnt").textContent = `${rows.length} of ${db.borrowers.length}`;
-    $("#rt").innerHTML = rows.length ? `<div class="tbl"><table><tr><th>Student</th><th>Student ID</th><th>Phone</th><th>Active loans</th></tr>
+    $("#rt").innerHTML = rows.length ? `<div class="tbl"><table><tr><th>Student</th><th>Student ID</th><th>Phone</th><th>Active loans</th><th>Times late</th><th></th></tr>
       ${rows.map(b => {
       const n = db.loans.filter(l => l.borrowerId === b.id && l.status === "Borrowed").length;
+      const late = db.loans.filter(l => l.borrowerId === b.id && wasLate(l)).length;
       return `<tr><td><div class="who-cell"><span class="adm-av" aria-hidden="true">${esc(initials(b.name))}</span><div><b>${esc(b.name)}</b><small>${esc(b.email)}</small></div></div></td>
-        <td>${esc(b.studentId)}</td><td>${esc(b.phone)}</td><td><span class="pill ${n ? "p-info" : "p-muted"}">${n}</span></td></tr>`;
+        <td>${esc(b.studentId)}</td><td>${esc(b.phone)}</td><td><span class="pill ${n ? "p-info" : "p-muted"}">${n}</span></td>
+        <td><span class="pill ${late ? "p-bad" : "p-muted"}">${late}</span></td>
+        <td class="actions">
+          <button type="button" class="btn ghost small" data-h="${b.id}">History</button>
+          <button type="button" class="btn ghost small" data-e="${b.id}">Edit</button>
+          <button type="button" class="btn ghost small" data-pw="${b.id}">Reset password</button>
+          <button type="button" class="btn danger small" data-d="${b.id}">Delete</button>
+        </td></tr>`;
     }).join("")}</table></div>`
       : `<div class="card empty">No students match your search.</div>`;
+
+    document.querySelectorAll("[data-h]").forEach(x => x.onclick = () => {
+      showHistory(x.dataset.h);
+      $("#hist").scrollIntoView({ behavior: reducedMotion.matches ? "instant" : "smooth", block: "start" });
+    });
+    document.querySelectorAll("[data-e]").forEach(x => x.onclick = () => {
+      const b = borrower(x.dataset.e);
+      ["id", "name", "studentId", "email", "phone"].forEach(k => { f[k].value = b[k] || ""; });
+      $("#rsave").textContent = "Save changes"; $("#rft").textContent = "Edit borrower"; $("#rcancel").hidden = false;
+      form.scrollIntoView({ behavior: reducedMotion.matches ? "instant" : "smooth", block: "center" }); f.name.focus();
+    });
+    document.querySelectorAll("[data-pw]").forEach(x => x.onclick = () => {
+      if (!confirm(`Reset this student's password to ${DEFAULT_PASSWORD}?`)) return;
+      borrower(x.dataset.pw).password = DEFAULT_PASSWORD; save(); toast(`Password reset to ${DEFAULT_PASSWORD}`);
+    });
+    document.querySelectorAll("[data-d]").forEach(x => x.onclick = () => {
+      const id = x.dataset.d;
+      if (myActive(id)) return toast("Cannot delete: this student has an active loan or pending request.");
+      if (!confirm("Delete this student? Their past loans stay in the loan records.")) return;
+      db.borrowers = db.borrowers.filter(b => b.id !== id); save();
+      if (f.id.value === id) resetForm();
+      if (histId === id) showHistory("");
+      draw(); toast("Borrower deleted");
+    });
   };
-  $("#rf").onsubmit = e => {
-    e.preventDefault(); const form = e.target, f = form.elements;
-    if (db.borrowers.some(b => b.studentId === f.studentId.value.trim())) return toast("This student is already registered.");
-    db.borrowers.push({ id: uid("B"), name: f.name.value.trim(), studentId: f.studentId.value.trim(), email: f.email.value.trim(), phone: f.phone.value.trim() });
-    save(); form.reset(); draw(); toast("Borrower registered");
+  form.onsubmit = e => {
+    e.preventDefault();
+    const id = f.id.value, studentId = f.studentId.value.trim();
+    if (db.borrowers.some(b => b.studentId === studentId && b.id !== id)) return toast("This student is already registered.");
+    const data = { name: f.name.value.trim(), studentId, email: f.email.value.trim(), phone: f.phone.value.trim() };
+    if (id) { Object.assign(borrower(id), data); toast("Borrower updated"); }
+    else { db.borrowers.push({ id: uid("B"), ...data, password: DEFAULT_PASSWORD }); toast("Borrower registered"); }
+    save(); resetForm(); draw();
+    if (histId) showHistory(histId);
   };
+  $("#rcancel").onclick = resetForm;
   $("#rq").oninput = draw; draw();
 }
 
@@ -354,27 +451,92 @@ function loanTable(rows, withActions) {
   }).join("")}</table></div>`;
 }
 
+// CSV of loan rows. A BOM keeps Arabic names readable in Excel; cells that start with = + - @ are
+// prefixed with ' so a spreadsheet does not run them as formulas.
+function loansCSV(rows) {
+  const cell = v => {
+    let s = String(v ?? "");
+    if (/^[=+\-@]/.test(s)) s = "'" + s;
+    return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+  };
+  const head = ["Loan ID", "Book", "Author", "Student", "Student ID", "Requested", "Due", "Returned", "Status"];
+  const lines = rows.map(l => {
+    const b = book(l.bookId), br = borrower(l.borrowerId);
+    return [l.id, b?.title, b?.author, br?.name, br?.studentId, l.requested, l.due, l.returned, isOverdue(l) ? "Overdue" : l.status];
+  });
+  return "﻿" + [head, ...lines].map(r => r.map(cell).join(",")).join("\r\n");
+}
+function downloadFile(name, text, type) {
+  const url = URL.createObjectURL(new Blob([text], { type }));
+  const a = document.createElement("a");
+  a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+// Why the admin cannot lend this book to this student right now ("" = allowed). Same rules as a student request.
+function directLoanBlock(studentId, bookId) {
+  if (!studentId) return "Choose a student.";
+  if (!bookId) return "Choose a book.";
+  if (available(book(bookId)) < 1) return "No copies of this book are available.";
+  if (db.loans.some(l => l.borrowerId === studentId && l.bookId === bookId && isActive(l))) return "This student already has this book or a pending request for it.";
+  if (hasOverdue(studentId)) return "This student has an overdue book and cannot borrow until it is returned.";
+  if (myActive(studentId) >= MAX_ACTIVE) return `This student has reached the limit of ${MAX_ACTIVE} books.`;
+  return "";
+}
+
 function adminLoans(u) {
   let s = loanFilter; loanFilter = "";
+  let shown = [];
   adminShell(u, "admin/loans", "Loans", "Approve borrow requests and record returns.", `
+    <section class="card panel"><div class="sec"><h2>Record a loan</h2><span class="cnt">For a student at the desk, without a request</span></div>
+    <form class="form loan-form" id="df">
+      <div><label for="df-s">Student</label><select id="df-s" name="borrowerId"></select></div>
+      <div><label for="df-b">Book</label><select id="df-b" name="bookId"></select></div>
+      <div class="form-btns"><button class="btn">${AI.plus}Record loan</button></div>
+    </form>
+    <p class="err" id="df-err" role="alert"></p></section>
     <div class="adm-tabs" id="fs" role="tablist"></div>
-    <div class="bar">${searchBox("lq", "Search by book or borrower")}</div>
+    <div class="bar">${searchBox("lq", "Search by book or borrower")}<button type="button" class="btn ghost" id="csv">Export CSV</button></div>
     <div id="lt"></div>`);
   const TABS = [["", "All"], ["Requested", "Requested"], ["Borrowed", "Borrowed"], ["Overdue", "Overdue"], ["Returned", "Returned"], ["Rejected", "Rejected"], ["Cancelled", "Cancelled"]];
   const match = (l, k) => !k || (k === "Overdue" ? isOverdue(l) : l.status === k);
+  const fillDirect = () => {
+    const sSel = $("#df-s"), bSel = $("#df-b"), sv = sSel.value, bv = bSel.value;
+    const avail = db.books.filter(b => available(b) > 0);
+    sSel.innerHTML = `<option value="">Choose a student</option>` + [...db.borrowers].sort((a, b) => a.name.localeCompare(b.name))
+      .map(b => `<option value="${esc(b.id)}">${esc(b.name)} · ${esc(b.studentId)}</option>`).join("");
+    bSel.innerHTML = `<option value="">Choose a book</option>` + avail.map(b => `<option value="${esc(b.id)}">${esc(b.title)} (${available(b)} available)</option>`).join("");
+    sSel.value = db.borrowers.some(b => b.id === sv) ? sv : "";
+    bSel.value = avail.some(b => b.id === bv) ? bv : "";
+  };
   const draw = () => {
     $("#fs").innerHTML = TABS.map(([k, t]) => `<button type="button" role="tab" aria-selected="${k === s}" class="${k === s ? "on" : ""}" data-s="${k}">${t}<i>${db.loans.filter(l => match(l, k)).length}</i></button>`).join("");
     document.querySelectorAll("[data-s]").forEach(x => x.onclick = () => { s = x.dataset.s; draw(); revealResults("#lt"); });
     const q = $("#lq").value.toLowerCase();
-    const rows = db.loans.filter(l => match(l, s) && ((book(l.bookId)?.title || "") + (borrower(l.borrowerId)?.name || "") + (borrower(l.borrowerId)?.studentId || "")).toLowerCase().includes(q));
-    $("#lt").innerHTML = loanTable(rows, true);
+    shown = db.loans.filter(l => match(l, s) && ((book(l.bookId)?.title || "") + (borrower(l.borrowerId)?.name || "") + (borrower(l.borrowerId)?.studentId || "")).toLowerCase().includes(q));
+    $("#lt").innerHTML = loanTable(shown, true);
     const L = id => db.loans.find(l => l.id === id);
     document.querySelectorAll("[data-a]").forEach(x => x.onclick = () => { const l = L(x.dataset.a); l.status = "Borrowed"; l.due = addDays(today(), LOAN_DAYS); save(); draw(); refreshBadge(); toast("Request approved"); });
-    document.querySelectorAll("[data-r]").forEach(x => x.onclick = () => { L(x.dataset.r).status = "Rejected"; save(); draw(); refreshBadge(); toast("Request rejected"); });
-    document.querySelectorAll("[data-ret]").forEach(x => x.onclick = () => { L(x.dataset.ret).status = "Returned"; save(); draw(); toast("Book marked as returned"); });
+    document.querySelectorAll("[data-r]").forEach(x => x.onclick = () => { L(x.dataset.r).status = "Rejected"; save(); draw(); fillDirect(); refreshBadge(); toast("Request rejected"); });
+    document.querySelectorAll("[data-ret]").forEach(x => x.onclick = () => { const l = L(x.dataset.ret); l.status = "Returned"; l.returned = today(); save(); draw(); fillDirect(); toast("Book marked as returned"); });
   };
   const refreshBadge = () => { const n = db.loans.filter(l => l.status === "Requested").length, em = $(".adm-nav a.on em"); if (em) n ? em.textContent = n : em.remove(); };
-  $("#lq").oninput = draw; draw();
+  $("#df").onsubmit = e => {
+    e.preventDefault();
+    const sid = $("#df-s").value, bid = $("#df-b").value, msg = directLoanBlock(sid, bid);
+    $("#df-err").textContent = msg;
+    if (msg) return;
+    const l = { id: uid("L"), bookId: bid, borrowerId: sid, requested: today(), due: addDays(today(), LOAN_DAYS), status: "Borrowed", direct: true };
+    db.loans.push(l); save();
+    $("#df-b").value = ""; fillDirect(); draw();
+    toast(`Loan recorded. Due ${l.due}`);
+  };
+  $("#df-s").onchange = $("#df-b").onchange = () => { $("#df-err").textContent = ""; };
+  $("#csv").onclick = () => {
+    if (!shown.length) return toast("No loans to export.");
+    downloadFile(`unilib-loans-${today()}.csv`, loansCSV(shown), "text/csv;charset=utf-8");
+    toast(`Exported ${shown.length} loans`);
+  };
+  $("#lq").oninput = draw; fillDirect(); draw();
 }
 
 // ---------- Borrower (UQU portal style, matching Admin) ----------

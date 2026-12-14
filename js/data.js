@@ -23,14 +23,14 @@ const SEED = {
     { id: "BK11", title: "A Short Guide to Academic Referencing", author: "UniLib Library Team", category: "Academic Writing", isbn: "", copies: 5, pdfUrl: "assets/books/short-guide-to-academic-referencing.pdf" }
   ],
   borrowers: [
-    { id: "B1", name: "Ahmed Ali", studentId: "441001", email: "s441001@uni.edu.sa", phone: "0500000001" },
-    { id: "B2", name: "Sara Hassan", studentId: "441002", email: "s441002@uni.edu.sa", phone: "0500000002" },
-    { id: "B3", name: "Khalid Omar", studentId: "441003", email: "s441003@uni.edu.sa", phone: "0500000003" }
+    { id: "B1", name: "Ahmed Ali", studentId: "441001", email: "s441001@uni.edu.sa", phone: "0500000001", password: "1234" },
+    { id: "B2", name: "Sara Hassan", studentId: "441002", email: "s441002@uni.edu.sa", phone: "0500000002", password: "1234" },
+    { id: "B3", name: "Khalid Omar", studentId: "441003", email: "s441003@uni.edu.sa", phone: "0500000003", password: "1234" }
   ],
   loans: [
     { id: "L1", bookId: "BK1", borrowerId: "B1", requested: _day(-19), due: _day(-5), status: "Borrowed" },  // overdue (red)
     { id: "L2", bookId: "BK4", borrowerId: "B1", requested: _day(-12), due: _day(2), status: "Borrowed" },   // due in 2 days (yellow)
     { id: "L3", bookId: "BK2", borrowerId: "B2", requested: _day(-1), due: "", status: "Requested" },
-    { id: "L4", bookId: "BK5", borrowerId: "B3", requested: _day(-40), due: _day(-26), status: "Returned" }
+    { id: "L4", bookId: "BK5", borrowerId: "B3", requested: _day(-40), due: _day(-26), returned: _day(-24), status: "Returned" }  // returned 2 days late
   ]
 };
