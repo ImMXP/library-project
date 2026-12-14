@@ -1,6 +1,9 @@
 // UniLib – prototype data lives in localStorage.
-const KEY = "unilib-data-v1";
+const KEY = "unilib-data-v2";   // v2: new PDF books + loan "renewed" flag
 const LOAN_DAYS = 14;
+const RENEW_DAYS = 14;   // one renewal only
+const MAX_ACTIVE = 3;    // max borrowed + requested books per student
+const SOON_DAYS = 3;     // yellow alert when due in 3 days or fewer
 
 function load() {
   try { const d = JSON.parse(localStorage.getItem(KEY)); if (d) return d; } catch (e) { }
@@ -29,6 +32,19 @@ const borrower = id => db.borrowers.find(b => b.id === id);
 const activeLoans = bookId => db.loans.filter(l => l.bookId === bookId && (l.status === "Borrowed" || l.status === "Requested")).length;
 const available = b => b.copies - activeLoans(b.id);
 const isOverdue = l => l.status === "Borrowed" && l.due && l.due < today();
+const daysLeft = l => Math.round((new Date(l.due) - new Date(today())) / 864e5);
+const isDueSoon = l => l.status === "Borrowed" && !!l.due && !isOverdue(l) && daysLeft(l) <= SOON_DAYS;
+const canRenew = l => l.status === "Borrowed" && !l.renewed && !isOverdue(l);
+const myActive = id => db.loans.filter(l => l.borrowerId === id && (l.status === "Requested" || l.status === "Borrowed")).length;
+const hasOverdue = id => db.loans.some(l => l.borrowerId === id && isOverdue(l));
+// "" = can borrow, otherwise the reason the student is blocked
+const borrowBlock = id => hasOverdue(id) ? "overdue" : myActive(id) >= MAX_ACTIVE ? "limit" : "";
+const BLOCK_MSG = {
+  overdue: "You have an overdue book. Return it before requesting new books.",
+  limit: `You have reached the limit of ${MAX_ACTIVE} books (borrowed + requested).`
+};
+const rowCls = l => isOverdue(l) ? "row-bad" : isDueSoon(l) ? "row-warn" : "";
+const alertBox = (cls, icon, msg) => `<div class="alert ${cls}" role="${cls === "bad" ? "alert" : "status"}">${AI[icon]}<div>${msg}</div></div>`;
 
 const bookCover = b => b.cover || (b.isbn ? `https://covers.openlibrary.org/b/isbn/${b.isbn.replace(/-/g, "")}-L.jpg` : "");
 
@@ -45,7 +61,8 @@ function revealResults(selector) {
 
 function statusPill(l) {
   if (isOverdue(l)) return `<span class="pill p-bad">Overdue</span>`;
-  const cls = { Requested: "p-warn", Borrowed: "p-info", Returned: "p-ok", Rejected: "p-bad" }[l.status];
+  if (isDueSoon(l)) return `<span class="pill p-warn">Due soon</span>`;
+  const cls = { Requested: "p-warn", Borrowed: "p-info", Returned: "p-ok", Rejected: "p-bad", Cancelled: "p-muted" }[l.status];
   return `<span class="pill ${cls}">${l.status}</span>`;
 }
 
@@ -157,6 +174,8 @@ const AI = {
 const ADMIN_LINKS = [["admin/dashboard", "Dashboard", "dash"], ["admin/books", "Books", "book"], ["admin/borrowers", "Borrowers", "users"], ["admin/loans", "Loans", "swap"]];
 const initials = n => String(n || "").split(/\s+/).filter(Boolean).map(w => w[0]).slice(0, 2).join("").toUpperCase();
 const daysLate = l => Math.round((new Date(today()) - new Date(l.due)) / 864e5);
+const dueNote = l => isOverdue(l) ? `<small class="late">${daysLate(l)} days late</small>`
+  : isDueSoon(l) ? `<small class="soon">${daysLeft(l) === 0 ? "Due today" : daysLeft(l) === 1 ? "Due tomorrow" : `Due in ${daysLeft(l)} days`}</small>` : "";
 let loanFilter = "";
 
 function adminShell(u, current, title, lead, body) {
@@ -327,9 +346,9 @@ function loanTable(rows, withActions) {
   if (!rows.length) return `<div class="card empty">No loans to show.</div>`;
   return `<div class="tbl"><table><tr><th>Book</th><th>Borrower</th><th>Requested</th><th>Due</th><th>Status</th>${withActions ? "<th></th>" : ""}</tr>
     ${rows.map(l => {
-    const br = borrower(l.borrowerId); return `<tr><td><b>${esc(book(l.bookId)?.title || "—")}</b></td>
+    const br = borrower(l.borrowerId); return `<tr class="${rowCls(l)}"><td><b>${esc(book(l.bookId)?.title || "—")}</b></td>
     <td>${esc(br?.name || "—")}${br ? `<small>${esc(br.studentId)}</small>` : ""}</td>
-    <td>${l.requested}</td><td>${l.due || "—"}${isOverdue(l) ? `<small class="late">${daysLate(l)} days late</small>` : ""}</td><td>${statusPill(l)}</td>
+    <td>${l.requested}</td><td>${l.due || "—"}${dueNote(l)}</td><td>${statusPill(l)}</td>
     ${withActions ? `<td class="actions">${l.status === "Requested" ? `<button class="btn small" data-a="${l.id}">Approve</button><button class="btn ghost small" data-r="${l.id}">Reject</button>`
         : l.status === "Borrowed" ? `<button class="btn ghost small" data-ret="${l.id}">Mark returned</button>` : ""}</td>` : ""}</tr>`;
   }).join("")}</table></div>`;
@@ -341,7 +360,7 @@ function adminLoans(u) {
     <div class="adm-tabs" id="fs" role="tablist"></div>
     <div class="bar">${searchBox("lq", "Search by book or borrower")}</div>
     <div id="lt"></div>`);
-  const TABS = [["", "All"], ["Requested", "Requested"], ["Borrowed", "Borrowed"], ["Overdue", "Overdue"], ["Returned", "Returned"], ["Rejected", "Rejected"]];
+  const TABS = [["", "All"], ["Requested", "Requested"], ["Borrowed", "Borrowed"], ["Overdue", "Overdue"], ["Returned", "Returned"], ["Rejected", "Rejected"], ["Cancelled", "Cancelled"]];
   const match = (l, k) => !k || (k === "Overdue" ? isOverdue(l) : l.status === k);
   const draw = () => {
     $("#fs").innerHTML = TABS.map(([k, t]) => `<button type="button" role="tab" aria-selected="${k === s}" class="${k === s ? "on" : ""}" data-s="${k}">${t}<i>${db.loans.filter(l => match(l, k)).length}</i></button>`).join("");
@@ -394,6 +413,7 @@ function borrowerShell(u, current, title, lead, body) {
 function meCatalog(u) {
   const cats = [...new Set(db.books.map(b => b.category))];
   borrowerShell(u, "me/catalog", "Browse books", "Search the university catalog and request a book to borrow.", `
+    <div id="blk"></div>
     <div class="sec"><h2>Library catalog <span class="cnt" id="mcnt"></span></h2></div>
     <div class="bar">
       ${searchBox("q", "Search by title or author")}
@@ -405,6 +425,8 @@ function meCatalog(u) {
     const q = $("#q").value.toLowerCase(), c = $("#c").value;
     const rows = db.books.filter(b => (b.title + b.author).toLowerCase().includes(q) && (!c || b.category === c));
     $("#mcnt").textContent = `${rows.length} of ${db.books.length}`;
+    const block = borrowBlock(u.borrowerId);
+    $("#blk").innerHTML = block ? alertBox(block === "overdue" ? "bad" : "warn", block === "overdue" ? "alert" : "clock", BLOCK_MSG[block]) : "";
     $("#bk").innerHTML = rows.length ? rows.map(b => {
       const av = available(b);
       const mine = db.loans.some(l => l.bookId === b.id && l.borrowerId === u.borrowerId && (l.status === "Requested" || l.status === "Borrowed"));
@@ -421,7 +443,7 @@ function meCatalog(u) {
           <span class="pill ${av > 0 ? "p-ok" : "p-bad"}">${av > 0 ? av + " available" : "Unavailable"}</span>
           <div style="display:flex;gap:4px">
             <button type="button" class="btn ghost small" data-read="${b.id}" title="Read book">${AI.read} Read</button>
-            <button class="btn small" data-b="${b.id}" ${av < 1 || mine ? "disabled" : ""}>${mine ? "Requested" : `${AI.plus}Borrow`}</button>
+            <button class="btn small" data-b="${b.id}" ${av < 1 || mine || block ? "disabled" : ""}${block ? ` title="${esc(BLOCK_MSG[block])}"` : ""}>${mine ? "Requested" : `${AI.plus}Borrow`}</button>
           </div>
         </div>
       </div>`;
@@ -429,6 +451,8 @@ function meCatalog(u) {
 
     document.querySelectorAll("[data-read]").forEach(btn => btn.onclick = () => openReader(btn.dataset.read));
     document.querySelectorAll("[data-b]").forEach(x => x.onclick = () => {
+      const blk = borrowBlock(u.borrowerId);
+      if (blk) { draw(); return toast(BLOCK_MSG[blk]); }
       db.loans.push({ id: uid("L"), bookId: x.dataset.b, borrowerId: u.borrowerId, requested: today(), due: "", status: "Requested" });
       save();
       draw();
@@ -439,7 +463,7 @@ function meCatalog(u) {
         if (!em) { em = document.createElement("em"); loanTab.appendChild(em); }
         em.textContent = activeCount;
       }
-      toast("Borrow request sent to the library");
+      toast(borrowBlock(u.borrowerId) === "limit" ? BLOCK_MSG.limit : "Borrow request sent to the library");
     });
   };
   $("#q").oninput = draw;
@@ -447,34 +471,51 @@ function meCatalog(u) {
   draw();
 }
 
+function refreshMeBadge(u) {
+  const a = document.querySelector('.adm-nav a[href="#/me/loans"]');
+  if (!a) return;
+  let em = a.querySelector("em");
+  const n = myActive(u.borrowerId);
+  if (!n) return em && em.remove();
+  if (!em) { em = document.createElement("em"); em.title = "Active requests & loans"; a.appendChild(em); }
+  em.textContent = n;
+}
+
 function meLoans(u) {
   let statusTab = "";
   const allMine = () => db.loans.filter(l => l.borrowerId === u.borrowerId).reverse();
-  const mine = allMine();
-  const borrowed = mine.filter(l => l.status === "Borrowed").length;
-  const requested = mine.filter(l => l.status === "Requested").length;
-  const overdue = mine.filter(isOverdue).length;
-  const returned = mine.filter(l => l.status === "Returned").length;
 
   const stat = (n, l, icon, cls, filterVal) => `<button type="button" class="card stat ${cls}" data-lf="${filterVal}">
     <span class="stat-ic">${AI[icon]}</span><span><span class="n">${n}</span><span class="l">${l}</span></span><span class="stat-go">${AI.chev}</span></button>`;
 
   borrowerShell(u, "me/loans", "My loans", "Track your requests, borrowed books, and read online.", `
-    <div class="stats">
-      ${stat(borrowed, "Currently borrowed", "swap", "teal", "Borrowed")}
-      ${stat(requested, "Pending requests", "clock", "warn", "Requested")}
-      ${stat(overdue, "Overdue books", "alert", "bad", "Overdue")}
-      ${stat(returned, "Returned", "check", "", "Returned")}
-    </div>
+    <div id="mal"></div>
+    <div class="stats" id="mst"></div>
     <div class="adm-tabs" id="mfs" role="tablist"></div>
     <div id="mlt"></div>`);
 
-  const TABS = [["", "All"], ["Requested", "Requested"], ["Borrowed", "Borrowed"], ["Overdue", "Overdue"], ["Returned", "Returned"], ["Rejected", "Rejected"]];
+  const TABS = [["", "All"], ["Requested", "Requested"], ["Borrowed", "Borrowed"], ["Overdue", "Overdue"], ["Returned", "Returned"], ["Rejected", "Rejected"], ["Cancelled", "Cancelled"]];
   const match = (l, k) => !k || (k === "Overdue" ? isOverdue(l) : l.status === k);
+  const byId = id => db.loans.find(l => l.id === id);
 
   const draw = () => {
     const list = allMine();
-    $("#mfs").innerHTML = TABS.map(([k, t]) => `<button type="button" role="tab" aria-selected="${k === statusTab}" class="${k === statusTab ? "on" : ""}" data-ms="${k}">${t}<i>${list.filter(l => match(l, k)).length}</i></button>`).join("");
+    const count = k => list.filter(l => match(l, k)).length;
+    const od = count("Overdue"), soon = list.filter(isDueSoon).length;
+
+    // red alert for overdue books, yellow alert for books due in 3 days or fewer
+    $("#mal").innerHTML =
+      (od ? alertBox("bad", "alert", `Overdue books: ${od}. Return them as soon as possible; new requests are blocked until you do.`) : "") +
+      (soon ? alertBox("warn", "clock", `Due within ${SOON_DAYS} days: ${soon}. Return or renew them soon.`) : "");
+
+    $("#mst").innerHTML =
+      stat(count("Borrowed"), "Currently borrowed", "swap", "teal", "Borrowed") +
+      stat(count("Requested"), "Pending requests", "clock", "warn", "Requested") +
+      stat(od, "Overdue books", "alert", "bad", "Overdue") +
+      stat(count("Returned"), "Returned", "check", "", "Returned");
+    document.querySelectorAll("[data-lf]").forEach(x => x.onclick = () => { statusTab = x.dataset.lf; draw(); revealResults("#mlt"); });
+
+    $("#mfs").innerHTML = TABS.map(([k, t]) => `<button type="button" role="tab" aria-selected="${k === statusTab}" class="${k === statusTab ? "on" : ""}" data-ms="${k}">${t}<i>${count(k)}</i></button>`).join("");
     document.querySelectorAll("[data-ms]").forEach(x => x.onclick = () => { statusTab = x.dataset.ms; draw(); revealResults("#mlt"); });
 
     const rows = list.filter(l => match(l, statusTab));
@@ -482,23 +523,38 @@ function meLoans(u) {
       <tr><th>Book</th><th>Category</th><th>Requested</th><th>Due date</th><th>Status</th><th>Action</th></tr>
       ${rows.map(l => {
       const b = book(l.bookId);
-      return `<tr>
+      const acts = [];
+      if (b) acts.push(`<button type="button" class="btn ghost small" data-read="${b.id}">${AI.read} Read</button>`);
+      if (l.status === "Requested") acts.push(`<button type="button" class="btn danger small" data-cancel="${l.id}">Cancel request</button>`);
+      if (l.status === "Borrowed") acts.push(canRenew(l)
+        ? `<button type="button" class="btn ghost small" data-renew="${l.id}">Renew +${RENEW_DAYS} days</button>`
+        : `<button type="button" class="btn ghost small" disabled title="${l.renewed ? "Already renewed once" : "Overdue books cannot be renewed"}">${l.renewed ? "Renewed" : `Renew +${RENEW_DAYS} days`}</button>`);
+      return `<tr class="${rowCls(l)}">
           <td><b>${esc(b?.title || "—")}</b>${b ? `<small>${esc(b.author)}</small>` : ""}</td>
           <td>${esc(b?.category || "—")}</td>
           <td>${l.requested}</td>
-          <td>${l.due || "—"}${isOverdue(l) ? `<small class="late">${daysLate(l)} days late</small>` : ""}</td>
+          <td>${l.due || "—"}${dueNote(l)}</td>
           <td>${statusPill(l)}</td>
-          <td>
-            ${b ? `<button type="button" class="btn ghost small" data-read="${b.id}">${AI.read} Read</button>` : "—"}
-          </td>
+          <td class="actions">${acts.join("")}</td>
         </tr>`;
     }).join("")}
     </table></div>` : `<div class="card empty">No loans to show in this category.</div>`;
 
     document.querySelectorAll("[data-read]").forEach(btn => btn.onclick = () => openReader(btn.dataset.read));
+    document.querySelectorAll("[data-cancel]").forEach(x => x.onclick = () => {
+      const l = byId(x.dataset.cancel);
+      if (!l || l.status !== "Requested") return;
+      if (!confirm("Cancel this borrow request?")) return;
+      l.status = "Cancelled"; save(); draw(); toast("Request cancelled");
+    });
+    document.querySelectorAll("[data-renew]").forEach(x => x.onclick = () => {
+      const l = byId(x.dataset.renew);
+      if (!l || !canRenew(l)) return toast("This loan cannot be renewed.");
+      l.due = addDays(l.due, RENEW_DAYS); l.renewed = true;
+      save(); draw(); toast(`Loan renewed until ${l.due}`);
+    });
+    refreshMeBadge(u);
   };
-
-  document.querySelectorAll("[data-lf]").forEach(x => x.onclick = () => { statusTab = x.dataset.lf; draw(); revealResults("#mlt"); });
   draw();
 }
 
