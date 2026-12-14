@@ -325,3 +325,11 @@ tr:last-child td{border-bottom:0}
   .adm .stat,.adm .book,.toast{transition:none}
   .adm .stat:hover,.adm .book:hover{transform:none}
 }
+/* ---- Loan alerts: overdue (red) and due within 3 days (yellow) ---- */
+.alert{display:flex;gap:10px;align-items:flex-start;padding:11px 14px;margin-bottom:14px;border:1px solid;border-radius:6px;font-size:13.5px;line-height:1.5}
+.alert svg{width:18px;height:18px;flex:none;margin-top:1px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.alert.bad{background:#fdf0f0;border-color:#efc9c9;color:#8f1d1d}
+.alert.warn{background:#fff8e1;border-color:#f3dc8a;color:#7a5b00}
+.adm tr.row-bad td{background:#fff5f5}
+.adm tr.row-warn td{background:#fffbea}
+.adm td small.soon{color:#a16207;font-weight:600}
