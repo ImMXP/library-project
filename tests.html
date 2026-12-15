@@ -247,11 +247,11 @@ function profilePassword(oldPassword, newPassword, confirmPassword) {
 }
 check("TC-28", "Incorrect current password is rejected", () => {
   fresh(); login("s441001", "1234"); go("#/me/profile");
-  profilePassword("wrong", "newpass", "newpass");
+  profilePassword("wrong", "NEWPASS8", "NEWPASS8");
   return q("#pf-err").textContent.includes("incorrect") && borrower("B1").password === "1234";
 });
 check("TC-29", "Mismatched new passwords are rejected", () => {
-  profilePassword("1234", "newpass", "different");
+  profilePassword("1234", "NEWPASS8", "different");
   return q("#pf-err").textContent.includes("do not match") && borrower("B1").password === "1234";
 });
 check("TC-30", "Empty and whitespace-only passwords are rejected", () => {
@@ -261,22 +261,22 @@ check("TC-30", "Empty and whitespace-only passwords are rejected", () => {
   return empty && q("#pf-err").textContent.includes("Enter a new password") && borrower("B1").password === "1234";
 });
 check("TC-31", "Password change succeeds, clears fields and preserves session", () => {
-  profilePassword("1234", "newpass", "newpass");
-  return borrower("B1").password === "newpass" && borrower("B2").password === "1234" && getSession().borrowerId === "B1" && q("#pf-status").textContent.includes("successfully") && qa("#pf input").every(x => !x.value);
+  profilePassword("1234", "NEWPASS8", "NEWPASS8");
+  return borrower("B1").password === "NEWPASS8" && borrower("B2").password === "1234" && getSession().borrowerId === "B1" && q("#pf-status").textContent.includes("successfully") && qa("#pf input").every(x => !x.value);
 });
 check("TC-32", "Old password is rejected and the new password is accepted", () => {
   login("s441001", "1234");
   const blocked = !!q("#err") && !q("main");
-  login("s441001", "newpass");
+  login("s441001", "NEWPASS8");
   return blocked && getSession()?.borrowerId === "B1";
 });
 check("TC-33", "New password survives reloading saved data", () => {
-  db = load(); login("s441001", "newpass"); go("#/me/profile");
-  return getSession()?.borrowerId === "B1" && borrower("B1").password === "newpass" && q("main h1").textContent === "My profile";
+  db = load(); login("s441001", "NEWPASS8"); go("#/me/profile");
+  return getSession()?.borrowerId === "B1" && borrower("B1").password === "NEWPASS8" && q("main h1").textContent === "My profile";
 });
 check("TC-34", "Admin can reset a changed password", () => {
   login("admin", "admin123"); go("#/admin/borrowers"); q('[data-pw="B1"]').click();
-  login("s441001", "newpass"); const blocked = !q("main");
+  login("s441001", "NEWPASS8"); const blocked = !q("main");
   login("s441001", "1234");
   return blocked && getSession()?.borrowerId === "B1";
 });
@@ -291,13 +291,71 @@ check("TC-36", "Failed password storage restores the old password", () => {
   const original = Storage.prototype.setItem;
   try {
     Storage.prototype.setItem = function () { throw new Error("Storage unavailable"); };
-    profilePassword("1234", "newpass", "newpass");
+    profilePassword("1234", "NEWPASS8", "NEWPASS8");
     return borrower("B1").password === "1234" && q("#pf-err").textContent.includes("Could not save");
   } finally { Storage.prototype.setItem = original; }
 });
 check("TC-37", "Updated student data is read from the borrower record and escaped", () => {
   fresh(); login("s441001", "1234"); borrower("B1").name = "<b>Updated</b>"; go("#/me/profile");
   return q(".profile-details dd").textContent === "<b>Updated</b>" && !q(".profile-details dd b") && q(".adm-id b").textContent === "<b>Updated</b>";
+});
+
+check("TC-38", "New password shorter than 8 characters is rejected", () => {
+  fresh(); login("s441001", "1234"); go("#/me/profile");
+  profilePassword("1234", "ABC1234", "ABC1234");
+  return q("#pf-err").textContent.includes("at least 8") && borrower("B1").password === "1234";
+});
+check("TC-39", "Disallowed characters are rejected without changing the password", () => {
+  fresh(); login("s441001", "1234"); go("#/me/profile");
+  return ["ABC1234a", "ABC1234!", "ABC1234 ", "ABC1234ع", "ABC1234é", "ABC1234١", "ABC1234_", "ABC1234-"].every(p => {
+    profilePassword("1234", p, p);
+    return q("#pf-err").textContent.includes("disallowed") && borrower("B1").password === "1234";
+  });
+});
+check("TC-40", "Every allowed character is accepted", () => {
+  fresh(); login("s441001", "1234"); go("#/me/profile");
+  const passwords = ["ABCDEFGHIJKLMNOPQRSTUVWXYZ", "0123456789@#^<>~|\\/"];
+  let previous = "1234";
+  for (const p of passwords) {
+    profilePassword(previous, p, p);
+    if (borrower("B1").password !== p || !q("#pf-status").textContent.includes("successfully")) return false;
+    login("s441001", p);
+    if (getSession()?.borrowerId !== "B1") return false;
+    go("#/me/profile");
+    previous = p;
+  }
+  return true;
+});
+check("TC-41", "Exactly 8 characters are accepted without requiring character categories", () => {
+  fresh(); login("s441001", "1234"); go("#/me/profile");
+  profilePassword("1234", "12345678", "12345678");
+  return borrower("B1").password === "12345678" && q("#pf-status").textContent.includes("successfully");
+});
+check("TC-42", "Existing passwords still work until the student changes them", () => {
+  fresh(); borrower("B1").password = "legacy"; save();
+  login("s441001", "legacy"); go("#/me/profile");
+  profilePassword("legacy", "NEWPASS8", "NEWPASS8");
+  return borrower("B1").password === "NEWPASS8" && q("#pf-status").textContent.includes("successfully");
+});
+
+check("TC-43", "Exactly 32 characters are accepted", () => {
+  fresh(); login("s441001", "1234"); go("#/me/profile");
+  const p = "A".repeat(32);
+  profilePassword("1234", p, p);
+  login("s441001", p);
+  return borrower("B1").password === p && getSession()?.borrowerId === "B1";
+});
+check("TC-44", "More than 32 characters are rejected without changing the password", () => {
+  fresh(); login("s441001", "1234"); go("#/me/profile");
+  const p = "A".repeat(33);
+  profilePassword("1234", p, p);
+  return q("#pf-err").textContent.includes("at most 32") && borrower("B1").password === "1234";
+});
+check("TC-45", "Existing passwords longer than 32 characters remain usable until changed", () => {
+  fresh(); const p = "A".repeat(33); borrower("B1").password = p; save();
+  login("s441001", p); go("#/me/profile");
+  profilePassword(p, "NEWPASS8", "NEWPASS8");
+  return borrower("B1").password === "NEWPASS8" && q("#pf-status").textContent.includes("successfully");
 });
 
 const passed = results.filter(r => r.ok).length;

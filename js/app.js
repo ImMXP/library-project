@@ -740,7 +740,8 @@ function meProfile(u) {
         <label for="pf-old">Current password</label>
         <input id="pf-old" name="oldPassword" type="password" autocomplete="current-password" required aria-describedby="pf-err">
         <label for="pf-new">New password</label>
-        <input id="pf-new" name="newPassword" type="password" autocomplete="new-password" required aria-describedby="pf-err">
+        <input id="pf-new" name="newPassword" type="password" autocomplete="new-password" required aria-describedby="pf-hint pf-err">
+        <p id="pf-hint" class="profile-hint">Use 8–32 characters. Allowed: <bdi dir="ltr">A-Z, 0-9, @#^&lt;&gt;~|\\/</bdi></p>
         <label for="pf-confirm">Confirm new password</label>
         <input id="pf-confirm" name="confirmPassword" type="password" autocomplete="new-password" required aria-describedby="pf-err">
         <div class="err" id="pf-err" role="alert"></div>
@@ -760,6 +761,9 @@ function meProfile(u) {
     if ((student.password ?? DEFAULT_PASSWORD) !== old.value) return fail("Current password is incorrect.", old);
     if (!next.value.trim()) return fail("Enter a new password.", next);
     if (next.value !== confirmation.value) return fail("New passwords do not match.", confirmation);
+    if (next.value.length < 8) return fail("New password must be at least 8 characters.", next);
+    if (next.value.length > 32) return fail("New password must be at most 32 characters.", next);
+    if (/[^A-Z0-9@#^<>~|\\\/]/.test(next.value)) return fail("New password contains disallowed characters.", next);
     const previous = student.password;
     student.password = next.value;
     if (!save()) {
