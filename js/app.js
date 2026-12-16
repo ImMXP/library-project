@@ -542,7 +542,8 @@ function adminLoans(u) {
 // ---------- Borrower (UQU portal style, matching Admin) ----------
 const ME_LINKS = [
   ["me/catalog", "Browse books", "book"],
-  ["me/loans", "My loans", "swap"]
+  ["me/loans", "My loans", "swap"],
+  ["me/profile", "My profile", "users"]
 ];
 const UQU_COLORS = ["#1d4d33", "#1f6f6b", "#3a8159", "#8f6a33", "#1c8354", "#285e61", "#4a6b53", "#7c5e32"];
 
@@ -720,17 +721,82 @@ function meLoans(u) {
   draw();
 }
 
+// Personal details are read from the registered student, not copied into the session.
+function meProfile(u) {
+  const b = borrower(u.borrowerId);
+  borrowerShell(u, "me/profile", "My profile", "View your personal information and manage your password.", `
+    <section class="card panel profile-panel" aria-labelledby="profile-title">
+      <h2 id="profile-title">Personal information</h2>
+      <dl class="profile-details">
+        <div><dt>Full name</dt><dd dir="auto" data-i18n-skip>${esc(b.name)}</dd></div>
+        <div><dt>Student ID</dt><dd dir="ltr" data-i18n-skip>${esc(b.studentId)}</dd></div>
+        <div><dt>Email</dt><dd dir="ltr" data-i18n-skip>${esc(b.email)}</dd></div>
+        <div><dt>Phone</dt><dd dir="ltr" data-i18n-skip>${esc(b.phone)}</dd></div>
+      </dl>
+    </section>
+    <section class="card panel profile-panel" aria-labelledby="password-title">
+      <h2 id="password-title">Change password</h2>
+      <form id="pf" class="profile-form" novalidate>
+        <label for="pf-old">Current password</label>
+        <input id="pf-old" name="oldPassword" type="password" autocomplete="current-password" required aria-describedby="pf-err">
+        <label for="pf-new">New password</label>
+        <input id="pf-new" name="newPassword" type="password" autocomplete="new-password" required aria-describedby="pf-hint pf-err">
+        <p id="pf-hint" class="profile-hint">Use 8–32 characters. Allowed: <bdi dir="ltr">A-Z, 0-9, @#^&lt;&gt;~|\\/</bdi></p>
+        <label for="pf-confirm">Confirm new password</label>
+        <input id="pf-confirm" name="confirmPassword" type="password" autocomplete="new-password" required aria-describedby="pf-err">
+        <div class="err" id="pf-err" role="alert"></div>
+        <button type="submit" class="btn">Change password</button>
+        <div id="pf-status" role="status"></div>
+      </form>
+    </section>`);
+  const form = $("#pf");
+  form.onsubmit = e => {
+    e.preventDefault();
+    $("#pf-err").textContent = "";
+    $("#pf-status").textContent = "";
+    const old = $("#pf-old"), next = $("#pf-new"), confirmation = $("#pf-confirm");
+    const fail = (msg, field) => { $("#pf-err").textContent = msg; field.focus(); };
+    const student = borrower(u.borrowerId);
+    if (!student) return route();
+    if ((student.password ?? DEFAULT_PASSWORD) !== old.value) return fail("Current password is incorrect.", old);
+    if (!next.value.trim()) return fail("Enter a new password.", next);
+    if (next.value !== confirmation.value) return fail("New passwords do not match.", confirmation);
+    if (next.value.length < 8) return fail("New password must be at least 8 characters.", next);
+    if (next.value.length > 32) return fail("New password must be at most 32 characters.", next);
+    if (/[^A-Z0-9@#^<>~|\\\/]/.test(next.value)) return fail("New password contains disallowed characters.", next);
+    const previous = student.password;
+    student.password = next.value;
+    if (!save()) {
+      // Restore the previous password if persistent storage is unavailable.
+      if (previous === undefined) delete student.password;
+      else student.password = previous;
+      return fail("Could not save the password. Please try again.", next);
+    }
+    form.reset();
+    $("#pf-status").textContent = "Password changed successfully.";
+  };
+}
+
 // ---------- Router ----------
 const ROUTES = {
   admin: { "admin/dashboard": adminDashboard, "admin/books": adminBooks, "admin/borrowers": adminBorrowers, "admin/loans": adminLoans },
-  borrower: { "me/catalog": meCatalog, "me/loans": meLoans }
+  borrower: { "me/catalog": meCatalog, "me/loans": meLoans, "me/profile": meProfile }
 };
 function route() {
   const u = getSession();
   if (!u) return renderLogin();
+  if (!Object.hasOwn(ROUTES, u.role) || (u.role === "borrower" && !borrower(u.borrowerId))) {
+    setSession(null);
+    return renderLogin();
+  }
+  if (u.role === "borrower") {
+    const b = borrower(u.borrowerId);
+    u.name = b.name;
+    u.username = "s" + b.studentId;
+  }
   const h = location.hash.replace(/^#\//, "");
   const r = ROUTES[u.role];
-  (r[h] || Object.values(r)[0])(u);
+  (Object.hasOwn(r, h) ? r[h] : Object.values(r)[0])(u);
 }
 window.addEventListener("hashchange", route);
 route();
