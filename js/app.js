@@ -84,7 +84,7 @@ function openReader(bookId) {
       <div class="reader-body">
         ${b.pdfUrl
       ? `<iframe src="${esc(b.pdfUrl)}" title="${esc(b.title)}"></iframe>`
-      : `<div style="color:#fff;padding:60px;text-align:center;font-size:15px">
+      : `<div class="reader-message">
                <h3>📖 Reading Mode: ${esc(b.title)}</h3>
                <p style="color:#aaa;margin-top:10px">No digital PDF file is attached to this prototype entry yet. You can attach a PDF link via Admin or enjoy reading the physical copy!</p>
              </div>`}
