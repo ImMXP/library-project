@@ -38,3 +38,21 @@ html[dir=rtl] .adm .book .t,html[dir=rtl] .adm .book .a,html[dir=rtl] .adm td b,
 /* Arabic font is a little taller – stop the tab bar from showing a scrollbar */
 html[dir=rtl] .adm-tabs{overflow-y:hidden}
 html[dir=rtl] .adm .bar #csv{margin-left:0;margin-right:auto}
+
+/* Keep names aligned with Arabic labels and credential characters in typed order. */
+html[dir=rtl] .adm .profile-details dd{text-align:right}
+html[dir=rtl] .profile-form input,html[dir=rtl] #rf-s{direction:ltr;text-align:right}
+html[dir=rtl] .top-t,html[dir=rtl] .att-t small,html[dir=rtl] #hist-h{unicode-bidi:plaintext;text-align:right}
+html[dir=rtl] .adm .sec{flex-wrap:wrap}
+html[dir=rtl] .adm .form select{min-width:0;max-width:100%}
+
+/* Long bilingual titles and notices must fit the reader on narrow screens. */
+.reader-box,.reader-head h3,.top-t{min-width:0;overflow-wrap:anywhere}
+.reader-head{gap:12px;max-height:45%;overflow:auto}
+.reader-head .btn{flex-shrink:0;align-self:flex-start}
+.reader-message{color:#fff;padding:60px;text-align:center;font-size:15px}
+.reader-body{min-height:0;overflow:auto}
+.toast{width:max-content;max-width:calc(100% - 32px);overflow-wrap:anywhere}
+@media (max-width:560px){
+  .reader-body .reader-message{padding:20px}
+}

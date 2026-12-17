@@ -84,7 +84,7 @@ function openReader(bookId) {
       <div class="reader-body">
         ${b.pdfUrl
       ? `<iframe src="${esc(b.pdfUrl)}" title="${esc(b.title)}"></iframe>`
-      : `<div style="color:#fff;padding:60px;text-align:center;font-size:15px">
+      : `<div class="reader-message">
                <h3>📖 Reading Mode: ${esc(b.title)}</h3>
                <p style="color:#aaa;margin-top:10px">No digital PDF file is attached to this prototype entry yet. You can attach a PDF link via Admin or enjoy reading the physical copy!</p>
              </div>`}
@@ -159,7 +159,11 @@ function renderLogin() {
     <footer class="gp-foot"><div class="gp-in"><span>© 2026 Umm Al-Qura University. All rights reserved.</span><b>UniLib · University Library Borrowing</b></div></footer>
   </div>`;
   $("#resetDemo").onclick = resetDemoData;
-  $(".gp-eye").onclick = () => { const p = $("#p"); p.type = p.type === "password" ? "text" : "password"; };
+  $(".gp-eye").onclick = () => {
+    const p = $("#p");
+    p.type = p.type === "password" ? "text" : "password";
+    $(".gp-eye").setAttribute("aria-label", p.type === "password" ? "Show password" : "Hide password");
+  };
   $("#lf").onsubmit = e => {
     e.preventDefault();
     const acc = findAccount($("#u").value.trim(), $("#p").value);
@@ -444,7 +448,7 @@ function loanTable(rows, withActions) {
   return `<div class="tbl"><table><tr><th>Book</th><th>Borrower</th><th>Requested</th><th>Due</th><th>Status</th>${withActions ? "<th></th>" : ""}</tr>
     ${rows.map(l => {
     const br = borrower(l.borrowerId); return `<tr class="${rowCls(l)}"><td><b>${esc(book(l.bookId)?.title || "—")}</b></td>
-    <td>${esc(br?.name || "—")}${br ? `<small>${esc(br.studentId)}</small>` : ""}</td>
+    <td data-i18n-skip>${esc(br?.name || "—")}${br ? `<small>${esc(br.studentId)}</small>` : ""}</td>
     <td>${l.requested}</td><td>${l.due || "—"}${dueNote(l)}</td><td>${statusPill(l)}</td>
     ${withActions ? `<td class="actions">${l.status === "Requested" ? `<button class="btn small" data-a="${l.id}">Approve</button><button class="btn ghost small" data-r="${l.id}">Reject</button>`
         : l.status === "Borrowed" ? `<button class="btn ghost small" data-ret="${l.id}">Mark returned</button>` : ""}</td>` : ""}</tr>`;
@@ -459,10 +463,11 @@ function loansCSV(rows) {
     if (/^[=+\-@]/.test(s)) s = "'" + s;
     return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
   };
-  const head = ["Loan ID", "Book", "Author", "Student", "Student ID", "Requested", "Due", "Returned", "Status"];
+  const label = window.UniLibLang?.label ?? (text => text);
+  const head = ["Loan ID", "Book", "Author", "Student", "Student ID", "Requested", "Due", "Returned", "Status"].map(key => label(key, true));
   const lines = rows.map(l => {
     const b = book(l.bookId), br = borrower(l.borrowerId);
-    return [l.id, b?.title, b?.author, br?.name, br?.studentId, l.requested, l.due, l.returned, isOverdue(l) ? "Overdue" : l.status];
+    return [l.id, b?.title, b?.author, br?.name, br?.studentId, l.requested, l.due, l.returned, label(isOverdue(l) ? "Overdue" : l.status)];
   });
   return "﻿" + [head, ...lines].map(r => r.map(cell).join(",")).join("\r\n");
 }
@@ -555,7 +560,7 @@ function borrowerShell(u, current, title, lead, body) {
     <header class="gp-head"><div class="gp-in">
       <div class="gp-brand"><img class="gp-mark" src="assets/uqu-logo.png" alt="Umm Al-Qura University logo"><div><b>UniLib</b><small>Student Library Portal</small></div></div>
       <div class="adm-who"><span class="adm-av" aria-hidden="true">${esc(initials(u.name))}</span>
-        <div class="adm-id"><b>${esc(u.name)}</b><span class="role">Borrower</span></div>
+        <div class="adm-id"><b data-i18n-skip>${esc(u.name)}</b><span class="role">Borrower</span></div>
         <button type="button" class="gp-link" id="logout">${AI.out}Sign out</button></div>
     </div></header>
     <nav class="adm-nav" aria-label="Borrower"><div class="gp-in">
