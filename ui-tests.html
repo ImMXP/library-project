@@ -1,0 +1,170 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>UniLib – User interface tests</title>
+<link rel="stylesheet" href="css/style.css">
+<link rel="stylesheet" href="css/i18n.css">
+<link rel="stylesheet" href="report.css">
+</head>
+<body data-suite="ui">
+<div id="app" aria-hidden="true"></div>
+<div id="toast" class="toast"></div>
+<div id="results" dir="ltr" lang="en" data-i18n-skip>Loading tests… Keep runner.js and report.css next to this page, alongside the css and js folders.</div>
+<script src="runner.js"></script>
+<script src="js/i18n.js"></script>
+<script src="js/data.js"></script>
+<script src="js/app.js"></script>
+<script>
+// Sprint 2 regression cases, with Sprint 3 demo records.
+// TC-11: #10. TC-12/13: #13. TC-14: #11. TC-15: #12.
+// TC-16/17: #14 and #18. TC-18: #10, #11 and #12.
+function fitsPage() {
+  const root = document.documentElement;
+  assert(root.scrollWidth <= root.clientWidth + 1,
+    "Page width " + root.scrollWidth + " exceeds viewport " + root.clientWidth);
+}
+function portalHeader() {
+  assert(q(".gp-head .gp-mark") && q(".adm-nav") && q(".adm-hero"), "Missing header, menu or banner");
+}
+check("TC-11", "UQU login branding and the show/hide password control", async () => {
+  assert(q(".gp-strip") && q(".gp-mark").src.endsWith("assets/uqu-logo.png"), "Logo or top strip missing");
+  assert(getComputedStyle(q(".gp")).fontFamily.includes("IBM Plex Sans"), "Login font rule missing");
+  equal(getComputedStyle(q(".gp-btn")).backgroundColor, "rgb(58, 129, 89)", "Sign-in color");
+  equal(getComputedStyle(q(".gp-foot")).backgroundColor, "rgb(29, 77, 51)", "Footer color");
+  q("#p").value = "sample";
+  equal(q("#p").type, "password", "Initial field");
+  q(".gp-eye").click();
+  equal(q("#p").type, "text", "Shown field");
+  q(".gp-eye").click();
+  equal(q("#p").type, "password", "Hidden field");
+  equal(q("#p").value, "sample", "Typed value");
+  await nextFrame();
+  fitsPage();
+});
+check("TC-12", "One login form routes students and administrators to different portals", () => {
+  equal(qa("#app form").length, 1, "Login forms");
+  equal(qa("#lf input").map(i => i.id).join(), "u,p", "Username and password controls");
+  assert(!q("#app [role=tab]") && !q("#app select"), "Unexpected role selector");
+  login("s441001");
+  equal(txt("main h1"), "Browse books", "Student landing page");
+  equal(txt(".role"), "Borrower", "Student role");
+  q("#logout").click();
+  assert(q("#lf") && !getSession(), "Sign-out failed");
+  login("admin", "admin123");
+  equal(txt("main h1"), "Dashboard", "Admin landing page");
+  equal(txt(".role"), "Admin", "Administrator role");
+});
+check("TC-13", "An invalid admin password shows the unified form error", () => {
+  login("admin", "1234");
+  equal(txt("#err"), "Invalid username or password.", "Error text");
+  assert(!getSession() && !!q("#lf") && !q("main"), "Unexpected session");
+});
+check("TC-14", "Dashboard navigation, counters, attention list and pending badge", async () => {
+  admin();
+  portalHeader();
+  equal(qa(".stats .stat").length, 4, "Counter cards");
+  equal(qa(".adm-nav a").map(a => a.hash.split("/").pop()).join(), "dashboard,books,borrowers,loans", "Admin links");
+  equal(q('.adm-nav [aria-current="page"]').hash, "#/admin/dashboard", "Active tab");
+  const pending = db.loans.filter(l => l.status === "Requested").length;
+  const overdue = db.loans.filter(l => l.status === "Borrowed" && l.due && l.due < today()).length;
+  equal(qa(".att li").length, Math.min(6, pending + overdue), "Attention list");
+  equal(+txt('.adm-nav a[href="#/admin/loans"] em'), pending, "Pending badge");
+  await nextFrame();
+  fitsPage();
+});
+check("TC-15", "Every catalog card has a cover or fallback and the reader opens and closes", async () => {
+  student();
+  portalHeader();
+  const cards = qa("#bk .book");
+  equal(cards.length, db.books.length, "Catalog length");
+  assert(cards.length > 0 && cards.every(c => c.querySelector(".cover img[src],.cover span") && c.querySelector("[data-read]")), "Missing cover or Read button");
+  // This is a dialog check only. Use a title with no attached document.
+  const localCard = cards.find(c => !book(c.querySelector("[data-read]").dataset.read).pdfUrl);
+  assert(localCard, "Missing catalog entry for the dialog check");
+  const title = localCard.querySelector(".t").textContent;
+  localCard.querySelector("[data-read]").click();
+  const modal = q(".reader-modal");
+  assert(txt(".reader-head h3").includes(title), "Wrong reader title");
+  q("#closeReader").click();
+  // The normal close transition lasts 140 ms, while reduced motion removes it immediately.
+  if (modal.isConnected) await Promise.allSettled(modal.getAnimations().map(a => a.finished));
+  await nextFrame();
+  assert(!modal.isConnected, "Reader remained open");
+  fitsPage();
+});
+check("TC-16", "Arabic is remembered, reverses the layout and switches back to English", async () => {
+  student();
+  await nextFrame();
+  q(".lang-btn").click();
+  equal(document.documentElement.dir, "rtl", "Arabic direction");
+  equal(txt("main h1"), "تصفّح الكتب", "Arabic title");
+  equal(localStorage.getItem("unilib-lang"), "ar", "Saved language");
+  equal(txt(".lang-btn"), "English", "Switch label");
+  assert(qa(".adm-nav a").some(a => a.textContent.includes("ملفي الشخصي")), "Profile label untranslated");
+  fitsPage();
+  go("#/me/loans");
+  await nextFrame();
+  equal(txt('[data-cancel="L3"]'), "إلغاء الطلب", "Arabic cancellation action");
+  go("#/me/profile");
+  await nextFrame();
+  equal(txt('label[for="pf-old"]'), "كلمة المرور الحالية", "Arabic password field");
+  equal(txt("#pf button"), "تغيير كلمة المرور", "Arabic profile action");
+  fitsPage();
+  go("#/me/catalog");
+  await nextFrame();
+  q(".lang-btn").click();
+  equal(txt("main h1"), "Browse books", "English restored");
+  equal(document.documentElement.dir, "ltr", "English direction");
+  equal(localStorage.getItem("unilib-lang"), "en", "Saved language after switching back");
+});
+check("TC-17", "Arabic admin menus, table alignment and language after sign-out", async () => {
+  admin();
+  await nextFrame();
+  q(".lang-btn").click();
+  const labels = ["لوحة التحكم", "الكتب", "المستعيرون", "الاستعارات"];
+  const links = qa(".adm-nav a");
+  assert(links.length === 4 && links.every((a,i) => a.textContent.includes(labels[i])), "Menu label not translated");
+  assert(getComputedStyle(q(".gp")).fontFamily.startsWith('"IBM Plex Sans Arabic"') ||
+    getComputedStyle(q(".gp")).fontFamily.startsWith("IBM Plex Sans Arabic"), "Arabic font rule");
+  equal(getComputedStyle(q("th")).textAlign, "right", "Table alignment");
+  assert(txt("main").includes("أكثر الكتب طلبًا"), "Arabic top-five heading");
+  fitsPage();
+  go("#/admin/borrowers");
+  await nextFrame();
+  equal(txt("[data-h]"), "السجل", "Arabic history action");
+  equal(txt("[data-pw]"), "إعادة تعيين كلمة المرور", "Arabic reset action");
+  go("#/admin/loans");
+  await nextFrame();
+  equal(txt("#df button"), "تسجيل الاستعارة", "Arabic direct loan action");
+  equal(txt("#csv"), "تصدير CSV", "Arabic CSV action");
+  fitsPage();
+  q("#logout").click();
+  await nextFrame();
+  assert(txt(".gp-card h1").includes("تسجيل الدخول") && q("#lf"), "Sign-out lost the language");
+  fitsPage();
+});
+check("TC-18", "An eligible request appears in My loans and an overdue student is blocked", async () => {
+  // The original UI case needs an eligible student under the Sprint 3 rules.
+  student("441002");
+  const count = db.loans.length;
+  assert(myActive("B2") < 3 && !hasOverdue("B2") && !borrowButton("BK5").disabled, "Physics should be available to Sara");
+  borrowButton("BK5").click();
+  const l = saved().loans.find(l => l.borrowerId === "B2" && l.bookId === "BK5");
+  equal(l?.status, "Requested", "Saved request");
+  equal(txt('.adm-nav a[href="#/me/loans"] em'), "2", "Active count");
+  go("#/me/loans");
+  await nextFrame();
+  const row = q('[data-cancel="' + l.id + '"]').closest("tr");
+  assert(row.textContent.includes("Principles of Physics") && row.querySelector(".pill").textContent === "Requested", "Request missing in My loans");
+  fitsPage();
+  student("441001");
+  assert(q("#blk .alert.bad") && borrowButton("BK6").disabled, "Overdue block missing");
+  borrowButton("BK6").click();
+  equal(saved().loans.length, count + 1, "Only Sara's request should be saved");
+  fitsPage();
+});
+</script>
+</body>
+</html>
