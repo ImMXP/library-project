@@ -177,10 +177,18 @@ check("TC-31", "Admin records a loan directly; the same rules as requests apply"
   admin("loans");
   const n = db.loans.length;
   submit(q("#df"), { borrowerId:"B1", bookId:"BK3" });
-  const blocked = db.loans.length === n && q("#df-err").textContent.includes("overdue");
+  equal(db.loans.length, n, "Loan count after blocked attempt");
+  assert(txt("#df-err").includes("overdue"), "Missing overdue warning");
   submit(q("#df"), { borrowerId:"B3", bookId:"BK3" });
+  equal(db.loans.length, n + 1, "Loan count after direct loan");
   const l = db.loans[db.loans.length - 1];
-  return blocked && db.loans.length === n + 1 && l.borrowerId === "B3" && l.status === "Borrowed" && l.due === plusDays(today(), 14) && available(book("BK3")) === 1;
+  equal(l.borrowerId, "B3", "Direct loan borrower");
+  equal(l.status, "Borrowed", "Direct loan status");
+  equal(l.due, plusDays(today(), 14), "Direct loan due date");
+  equal(available(book("BK3")), 1, "Copies after direct loan");
+  student("441003");
+  equal(borrowButton("BK3").textContent.trim(), "Borrowed", "Catalog after direct loan");
+  assert(borrowButton("BK3").disabled, "Duplicate direct loan request allowed");
 });
 
 check("TC-32", "Loans export to CSV with a header, one row per loan and safe cells", () => {
@@ -448,6 +456,7 @@ check("TC-58", "Browse books shows Borrowed after approval and Requested only fo
   assert(approve, "The admin could not find Sara's request");
   approve.click();
   equal(storedLoan(request.id).status, "Borrowed", "Saved status after approval");
+  equal(storedLoan(request.id).due, plusDays(today(), 14), "Due date after approval");
 
   db = load();
   student("441002", "loans");
