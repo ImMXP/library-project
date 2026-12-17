@@ -159,7 +159,11 @@ function renderLogin() {
     <footer class="gp-foot"><div class="gp-in"><span>© 2026 Umm Al-Qura University. All rights reserved.</span><b>UniLib · University Library Borrowing</b></div></footer>
   </div>`;
   $("#resetDemo").onclick = resetDemoData;
-  $(".gp-eye").onclick = () => { const p = $("#p"); p.type = p.type === "password" ? "text" : "password"; };
+  $(".gp-eye").onclick = () => {
+    const p = $("#p");
+    p.type = p.type === "password" ? "text" : "password";
+    $(".gp-eye").setAttribute("aria-label", p.type === "password" ? "Show password" : "Hide password");
+  };
   $("#lf").onsubmit = e => {
     e.preventDefault();
     const acc = findAccount($("#u").value.trim(), $("#p").value);
@@ -459,10 +463,11 @@ function loansCSV(rows) {
     if (/^[=+\-@]/.test(s)) s = "'" + s;
     return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
   };
-  const head = ["Loan ID", "Book", "Author", "Student", "Student ID", "Requested", "Due", "Returned", "Status"];
+  const label = window.UniLibLang?.label ?? (text => text);
+  const head = ["Loan ID", "Book", "Author", "Student", "Student ID", "Requested", "Due", "Returned", "Status"].map(key => label(key, true));
   const lines = rows.map(l => {
     const b = book(l.bookId), br = borrower(l.borrowerId);
-    return [l.id, b?.title, b?.author, br?.name, br?.studentId, l.requested, l.due, l.returned, isOverdue(l) ? "Overdue" : l.status];
+    return [l.id, b?.title, b?.author, br?.name, br?.studentId, l.requested, l.due, l.returned, label(isOverdue(l) ? "Overdue" : l.status)];
   });
   return "﻿" + [head, ...lines].map(r => r.map(cell).join(",")).join("\r\n");
 }

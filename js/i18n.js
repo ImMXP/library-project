@@ -1,5 +1,5 @@
 // UniLib – Arabic / English language switch.
-// Self-contained add-on: app.js is NOT changed. This file watches the page and translates
+// This file watches the page and translates
 // the rendered English text into Arabic (and back), and turns the "English" label in the
 // top strip into a language toggle. Choice is remembered in localStorage ("unilib-lang").
 // ?lang=ar or ?lang=en in the URL forces a language (handy for screenshots).
@@ -31,6 +31,10 @@
     "Username": "اسم المستخدم",
     "Password": "كلمة المرور",
     "s441001 or admin": "s441001 أو admin",
+    "Hide password": "إخفاء كلمة المرور",
+    "Please fill out this field.": "يرجى تعبئة هذا الحقل.",
+    "Enter a valid email address.": "أدخل بريدًا إلكترونيًا صحيحًا.",
+    "Enter a valid copy count.": "أدخل عددًا صحيحًا من النسخ لا يقل عن نسخة واحدة.",
     "Show password": "إظهار كلمة المرور",
     "Sign in": "تسجيل الدخول",
     "Prototype demo accounts": "حسابات تجريبية للنموذج الأولي",
@@ -86,6 +90,7 @@
     "Open loans": "فتح الاستعارات",
 
     // tables
+    "Loan ID": "رقم الاستعارة",
     "Book": "الكتاب",
     "Category": "التصنيف",
     "Copies": "النسخ",
@@ -241,6 +246,7 @@
     [/^(.*) · (\d+) days overdue$/, "$1 · متأخر $2 يوم"],
     [/^(.*) · requested (.+)$/, "$1 · طُلب في ⁦$2⁩"],
     [/^📖 Reading Mode: (.*)$/, "📖 وضع القراءة: $1"],
+    [/^Due in 2 days$/, "يتبقى يومان على الإرجاع"],
     [/^Due in (\d+) days$/, "يتبقى $1 أيام"],
     [/^Loan renewed until (.+)$/, "تم تجديد الاستعارة حتى ⁦$1⁩"],
     [/^Overdue books: (\d+)\. Return them as soon as possible; new requests are blocked until you do\.$/, "كتب متأخرة: $1. أعدها في أقرب وقت؛ لن تتمكن من طلب كتب جديدة قبل ذلك."],
@@ -251,16 +257,20 @@
     [/^(.*) \((\d+) available\)$/, "$1 ($2 متاح)"],
     [/^Loan recorded\. Due (.+)$/, "تم تسجيل الاستعارة. تاريخ الإرجاع ⁦$1⁩"],
     [/^Exported (\d+) loans$/, "تم تصدير $1 استعارة"],
+    [/^1 request$/, "طلب واحد"],
+    [/^2 requests$/, "طلبان"],
+    [/^([3-9]|10) requests$/, "$1 طلبات"],
     [/^(\d+) requests?$/, "$1 طلب"]
   ];
 
   const ATTRS = ["placeholder", "title", "aria-label", "alt"];
   const SKIP = "script,style,textarea,[data-i18n-skip]";
 
-  function tr(text, parent) {
+  function tr(text, header = false) {
     const core = text.replace(/\s+/g, " ").trim();
     if (!core) return null;
-    let out = parent && parent.nodeName === "TH" && AR_TH[core] !== undefined ? AR_TH[core] : AR[core];
+    const dict = header && Object.hasOwn(AR_TH, core) ? AR_TH : AR;
+    let out = Object.hasOwn(dict, core) ? dict[core] : undefined;
     if (out === undefined) {
       for (const [re, rep] of PATTERNS) if (re.test(core)) { out = core.replace(re, rep); break; }
     }
@@ -297,7 +307,7 @@
           n.setAttribute(a, t);
         }
       } else if (n.nodeType === 3) {
-        const t = tr(n.data, n.parentNode);
+        const t = tr(n.data, n.parentNode?.nodeName === "TH");
         if (t !== null) {
           const p = n.parentNode;
           // <option>Text</option> uses its text as value – keep the English value for the app's filters
@@ -375,5 +385,9 @@
 
   obs = new MutationObserver(apply);
   apply();
-  window.UniLibLang = { get: () => lang, set: setLang };
+  window.UniLibLang = {
+    get: () => lang, set: setLang,
+    // CSV headers use the same context as table headings, unlike status values.
+    label: (text, header = false) => lang === "ar" ? (tr(text, header) ?? text) : text
+  };
 })();
