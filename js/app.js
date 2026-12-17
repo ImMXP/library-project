@@ -448,7 +448,7 @@ function loanTable(rows, withActions) {
   return `<div class="tbl"><table><tr><th>Book</th><th>Borrower</th><th>Requested</th><th>Due</th><th>Status</th>${withActions ? "<th></th>" : ""}</tr>
     ${rows.map(l => {
     const br = borrower(l.borrowerId); return `<tr class="${rowCls(l)}"><td><b>${esc(book(l.bookId)?.title || "—")}</b></td>
-    <td>${esc(br?.name || "—")}${br ? `<small>${esc(br.studentId)}</small>` : ""}</td>
+    <td data-i18n-skip>${esc(br?.name || "—")}${br ? `<small>${esc(br.studentId)}</small>` : ""}</td>
     <td>${l.requested}</td><td>${l.due || "—"}${dueNote(l)}</td><td>${statusPill(l)}</td>
     ${withActions ? `<td class="actions">${l.status === "Requested" ? `<button class="btn small" data-a="${l.id}">Approve</button><button class="btn ghost small" data-r="${l.id}">Reject</button>`
         : l.status === "Borrowed" ? `<button class="btn ghost small" data-ret="${l.id}">Mark returned</button>` : ""}</td>` : ""}</tr>`;
@@ -560,7 +560,7 @@ function borrowerShell(u, current, title, lead, body) {
     <header class="gp-head"><div class="gp-in">
       <div class="gp-brand"><img class="gp-mark" src="assets/uqu-logo.png" alt="Umm Al-Qura University logo"><div><b>UniLib</b><small>Student Library Portal</small></div></div>
       <div class="adm-who"><span class="adm-av" aria-hidden="true">${esc(initials(u.name))}</span>
-        <div class="adm-id"><b>${esc(u.name)}</b><span class="role">Borrower</span></div>
+        <div class="adm-id"><b data-i18n-skip>${esc(u.name)}</b><span class="role">Borrower</span></div>
         <button type="button" class="gp-link" id="logout">${AI.out}Sign out</button></div>
     </div></header>
     <nav class="adm-nav" aria-label="Borrower"><div class="gp-in">

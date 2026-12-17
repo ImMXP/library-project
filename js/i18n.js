@@ -264,7 +264,12 @@
   ];
 
   const ATTRS = ["placeholder", "title", "aria-label", "alt"];
-  const SKIP = "script,style,textarea,[data-i18n-skip]";
+  // A title or a person's name may itself be a dictionary key (e.g. "History").
+  const SKIP = [
+    "script", "style", "textarea", "[data-i18n-skip]", ".who-cell", ".top-t",
+    ".att-t b", ".book .t", ".book .a", ".book .cover img", "td:first-child b",
+    "#mlt td:first-child small", ".reader-body iframe", ".reader-head h3"
+  ].join(",");
 
   function tr(text, header = false) {
     const core = text.replace(/\s+/g, " ").trim();
@@ -373,7 +378,33 @@
     if (obs) obs.observe(document.body, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ATTRS });
   }
 
+  // Native browser messages otherwise follow the browser's language.
+  const clearValidation = field => {
+    if (field.hasAttribute("data-i18n-error")) {
+      field.setCustomValidity("");
+      field.removeAttribute("data-i18n-error");
+    }
+  };
+  document.addEventListener("invalid", event => {
+    const field = event.target;
+    if (lang !== "ar" || !field.matches("#app input") || field.validity.customError) return;
+    const key = field.validity.valueMissing ? "Please fill out this field."
+      : field.type === "email" ? "Enter a valid email address."
+      : field.type === "number" ? "Enter a valid copy count."
+      : field.id === "rf-s" ? "6–10 digits" : "";
+    if (key) {
+      field.setCustomValidity(AR[key]);
+      field.setAttribute("data-i18n-error", "");
+    }
+  }, true);
+  document.addEventListener("input", event => clearValidation(event.target));
+  document.addEventListener("click", event => {
+    if (event.target.closest("[data-e]")) document.querySelectorAll("[data-i18n-error]").forEach(clearValidation);
+  });
+  document.addEventListener("reset", event => event.target.querySelectorAll("[data-i18n-error]").forEach(clearValidation));
+
   function setLang(l) {
+    document.querySelectorAll("[data-i18n-error]").forEach(clearValidation);
     lang = l;
     try { localStorage.setItem(LANG_KEY, l); } catch (e) { }
     apply();
