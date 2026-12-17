@@ -38,9 +38,8 @@ function equal(actual, expected, label) {
   assert(actual === expected, label + " — expected " + JSON.stringify(expected) + ", got " + JSON.stringify(actual));
 }
 function go(hash) {
-  // Explicit routing keeps queued hashchange events out of the next case.
-  history.replaceState(null, "", hash || "#");
-  route();
+  // Exercise the same router without hitting browser limits on rapid history changes.
+  renderRoute(hash);
 }
 function login(user, password = "1234") {
   setSession(null);

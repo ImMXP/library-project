@@ -25,8 +25,6 @@ if (demo) setSession(DEMO_ACCOUNTS.find(a => a.role === demo));
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-const today = () => new Date().toISOString().slice(0, 10);
-const addDays = (d, n) => { const x = new Date(d); x.setDate(x.getDate() + n); return x.toISOString().slice(0, 10); };
 const uid = p => p + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
 const book = id => db.books.find(b => b.id === id);
 const borrower = id => db.borrowers.find(b => b.id === id);
@@ -597,7 +595,7 @@ function meCatalog(u) {
     $("#blk").innerHTML = block ? alertBox(block === "overdue" ? "bad" : "warn", block === "overdue" ? "alert" : "clock", BLOCK_MSG[block]) : "";
     $("#bk").innerHTML = rows.length ? rows.map(b => {
       const av = available(b);
-      const mine = db.loans.some(l => l.bookId === b.id && l.borrowerId === u.borrowerId && (l.status === "Requested" || l.status === "Borrowed"));
+      const mine = db.loans.find(l => l.bookId === b.id && l.borrowerId === u.borrowerId && isActive(l));
       const color = UQU_COLORS[db.books.indexOf(b) % UQU_COLORS.length];
       const img = bookCover(b);
       return `<div class="card book">
@@ -611,7 +609,7 @@ function meCatalog(u) {
           <span class="pill ${av > 0 ? "p-ok" : "p-bad"}">${av > 0 ? av + " available" : "Unavailable"}</span>
           <div style="display:flex;gap:4px">
             <button type="button" class="btn ghost small" data-read="${b.id}" title="Read book">${AI.read} Read</button>
-            <button class="btn small" data-b="${b.id}" ${av < 1 || mine || block ? "disabled" : ""}${block ? ` title="${esc(BLOCK_MSG[block])}"` : ""}>${mine ? "Requested" : `${AI.plus}Borrow`}</button>
+            <button class="btn small" data-b="${b.id}" ${av < 1 || mine || block ? "disabled" : ""}${block ? ` title="${esc(BLOCK_MSG[block])}"` : ""}>${mine ? mine.status : `${AI.plus}Borrow`}</button>
           </div>
         </div>
       </div>`;
@@ -788,6 +786,9 @@ const ROUTES = {
   borrower: { "me/catalog": meCatalog, "me/loans": meLoans, "me/profile": meProfile }
 };
 function route() {
+  renderRoute(location.hash);
+}
+function renderRoute(hash) {
   const u = getSession();
   if (!u) return renderLogin();
   if (!Object.hasOwn(ROUTES, u.role) || (u.role === "borrower" && !borrower(u.borrowerId))) {
@@ -799,7 +800,7 @@ function route() {
     u.name = b.name;
     u.username = "s" + b.studentId;
   }
-  const h = location.hash.replace(/^#\//, "");
+  const h = hash.replace(/^#\//, "");
   const r = ROUTES[u.role];
   (Object.hasOwn(r, h) ? r[h] : Object.values(r)[0])(u);
 }

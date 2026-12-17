@@ -1,6 +1,13 @@
 // Mock data for the Sprint 1 prototype (no real backend yet).
 // Loan dates are relative to today so the overdue / due-soon alerts always show in the demo.
-const _day = n => { const x = new Date(); x.setDate(x.getDate() + n); return x.toISOString().slice(0, 10); };
+// Keep date-only values in UTC so daylight saving changes cannot shorten a loan.
+const today = () => new Date().toISOString().slice(0, 10);
+function addDays(iso, days) {
+  const date = new Date(iso);
+  date.setUTCDate(date.getUTCDate() + days);
+  return date.toISOString().slice(0, 10);
+}
+const _day = n => addDays(today(), n);
 const DEMO_ACCOUNTS = [
   { username: "admin", password: "admin123", role: "admin", name: "Library Admin" },
   { username: "s441001", password: "1234", role: "borrower", name: "Ahmed Ali", borrowerId: "B1" },
