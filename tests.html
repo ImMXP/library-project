@@ -3,368 +3,113 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>UniLib – Prototype Tests</title>
+<title>UniLib – Core tests</title>
 <link rel="stylesheet" href="css/style.css">
-<style>
-  #results{position:fixed;inset:0;background:#fff;overflow:auto;padding:24px;z-index:10}
-  #results li{margin:6px 0}
-  .pass{color:#15803d;font-weight:600}.fail{color:#b91c1c;font-weight:600}
-</style>
+<link rel="stylesheet" href="css/i18n.css">
+<link rel="stylesheet" href="qa/report.css">
 </head>
-<body>
-<div id="app"></div>
+<body data-suite="core">
+<div id="app" aria-hidden="true"></div>
 <div id="toast" class="toast"></div>
-<div id="results"><h1>UniLib prototype – automated UI tests</h1><ul id="list"></ul><p id="sum"></p></div>
+<div id="results" dir="ltr" lang="en" data-i18n-skip>Loading tests… Keep the qa, css and js folders next to this page.</div>
+<script src="qa/runner.js"></script>
+<script src="js/i18n.js"></script>
 <script src="js/data.js"></script>
 <script src="js/app.js"></script>
 <script>
-// Run against clean demo data and restore the previous library and session afterwards.
-const savedLibrary = localStorage.getItem(KEY);
-const savedSession = sessionStorage.getItem("unilib-session");
-db = structuredClone(SEED);
-window.confirm = () => true;
-
-const results = [];
-function check(id, name, fn) {
-  let ok = false, msg = "";
-  try { ok = !!fn(); } catch (e) { msg = e.message; }
-  results.push({ id, name, ok });
-  const li = document.createElement("li");
-  li.innerHTML = `<span class="${ok ? "pass" : "fail"}">${ok ? "PASS" : "FAIL"}</span> ${id} – ${name} ${msg}`;
-  document.getElementById("list").appendChild(li);
-}
-const q = s => document.querySelector(s);
-const qa = s => [...document.querySelectorAll(s)];
-function login(u, p) {
-  setSession(null); location.hash = ""; route();
-  renderLogin();
-  q("#u").value = u; q("#p").value = p;
-  q("#lf").dispatchEvent(new Event("submit", { cancelable: true }));
-}
-function go(h) { location.hash = h; route(); }
-function submit(form, values) { Object.entries(values).forEach(([k, v]) => form.elements[k].value = v); form.dispatchEvent(new Event("submit", { cancelable: true })); }
-
-check("TC-01", "Borrower logs in with valid demo account", () => {
-  login("s441001", "1234");
-  return q("main h1").textContent === "Browse books" && q(".role").textContent === "Borrower";
+// Sprint 1 regression cases, with the unified login and current loan rules.
+// TC-01/02: #1. TC-03: #2. TC-04: #3. TC-05: #4 and #5.
+// TC-06: #6. TC-07: #7. TC-08: #8. TC-09: #9. TC-10: #1 and #2.
+check("TC-01", "Student signs in and opens the catalog", () => {
+  login("s441001");
+  equal(txt("main h1"), "Browse books", "Landing page");
+  equal(txt(".role"), "Borrower", "Role");
 });
-check("TC-02", "Wrong password shows error and stays on login", () => {
+check("TC-02", "An incorrect student password keeps the login form open", () => {
   login("s441001", "wrong");
-  return q("#err").textContent.includes("Invalid") && !q("main");
+  assert(txt("#err").includes("Invalid") && !q("main") && !getSession(), "Unexpected session or missing warning");
 });
-check("TC-03", "Admin logs in automatically with admin credentials", () => {
+check("TC-03", "Administrator signs in and opens the dashboard", () => {
   login("admin", "admin123");
-  return q("main h1").textContent === "Dashboard" && q(".role").textContent === "Admin";
+  equal(txt("main h1"), "Dashboard", "Landing page");
+  equal(txt(".role"), "Admin", "Role");
 });
-check("TC-04", "Borrower searches the catalog by title", () => {
-  login("s441001", "1234");
-  q("#q").value = "clean"; q("#q").dispatchEvent(new Event("input"));
-  return qa(".book").length === 1 && q(".book .t").textContent === "Clean Code";
+check("TC-04", "Searching for clean returns only Clean Code", () => {
+  student();
+  typeInto("#q", "clean");
+  equal(qa(".book").length, 1, "Matches");
+  equal(txt(".book .t"), "Clean Code", "Title");
 });
-check("TC-05", "Borrower requests a book and sees it in My loans", () => {
-  login("s441002", "1234");
-  q("#q").value = "algorithms"; q("#q").dispatchEvent(new Event("input"));
-  q("[data-b]").click();
-  const btn = q("[data-b]");
+check("TC-05", "An eligible student requests Algorithms once and sees it in My loans", () => {
+  // Ahmed has an overdue loan. Sara starts with one pending request and no overdue book.
+  student("441002");
+  assert(!hasOverdue("B2") && myActive("B2") < 3, "Sara must be eligible");
+  typeInto("#q", "algorithms");
+  equal(qa(".book").length, 1, "Search matches");
+  const before = available(book("BK6"));
+  assert(before > 0 && !borrowButton("BK6").disabled, "Borrow should be available");
+  borrowButton("BK6").click();
+  const button = borrowButton("BK6");
+  assert(button.disabled && button.textContent.trim() === "Requested", "Button should prevent duplicates");
+  button.click();
+  const requests = saved().loans.filter(l => l.borrowerId === "B2" && l.bookId === "BK6");
+  equal(requests.length, 1, "Saved requests");
+  equal(requests[0].status, "Requested", "Saved status");
+  equal(available(book("BK6")), before - 1, "Remaining copies");
   go("#/me/loans");
-  const rows = qa("main table tr").map(r => r.textContent);
-  return btn.disabled && btn.textContent === "Requested" && rows.some(t => t.includes("Introduction to Algorithms") && t.includes("Requested"));
+  const row = q('[data-cancel="' + requests[0].id + '"]').closest("tr");
+  equal(row.querySelector("b").textContent, "Introduction to Algorithms", "My loans title");
+  equal(row.querySelector(".pill").textContent, "Requested", "My loans status");
 });
-check("TC-06", "Admin adds, edits and cannot delete a book with active loans", () => {
-  login("admin", "admin123"); go("#/admin/books");
-  submit(q("#bf"), { title: "Test Book", author: "QA Team", category: "Testing", copies: 2 });
-  const added = qa("#bt tr").some(r => r.textContent.includes("Test Book"));
-  const row = qa("#bt tr").find(r => r.textContent.includes("Test Book"));
-  row.querySelector("[data-e]").click();
-  submit(q("#bf"), { title: "Test Book v2" });
-  const edited = qa("#bt tr").some(r => r.textContent.includes("Test Book v2"));
-  const before = db.books.length;
-  qa("#bt tr").find(r => r.textContent.includes("Software Engineering")).querySelector("[data-d]").click();
-  const blocked = db.books.length === before;
-  qa("#bt tr").find(r => r.textContent.includes("Test Book v2")).querySelector("[data-d]").click();
-  return added && edited && blocked && db.books.length === before - 1;
+check("TC-06", "Admin can add, edit and delete a book, but cannot delete a book on loan", () => {
+  admin("books");
+  const n = db.books.length;
+  submit(q("#bf"), { title:"Test Book", author:"QA Team", category:"Testing", copies:2 });
+  const id = db.books.find(b => b.title === "Test Book").id;
+  equal(db.books.length, n + 1, "Added book");
+  q('[data-e="' + id + '"]').click();
+  submit(q("#bf"), { title:"Test Book v2" });
+  equal(book(id).title, "Test Book v2", "Edited title");
+  assert(txt("#bt").includes("Test Book v2"), "Change missing from table");
+  q('[data-d="BK1"]').click();
+  assert(book("BK1") && txt("#toast").includes("active loans"), "Loan should block deletion");
+  q('[data-d="' + id + '"]').click();
+  assert(!book(id) && saved().books.length === n, "Test book was not removed");
 });
-check("TC-07", "Admin registers a borrower; duplicate student ID is rejected", () => {
-  go("#/admin/borrowers");
+check("TC-07", "Admin registers a student and a duplicate ID is rejected", () => {
+  admin("borrowers");
   const n = db.borrowers.length;
-  submit(q("#rf"), { name: "Test Student", studentId: "441999", email: "t@uni.edu.sa", phone: "0500000009" });
-  const added = db.borrowers.length === n + 1 && q("#rt").textContent.includes("Test Student");
-  submit(q("#rf"), { name: "Copy", studentId: "441999", email: "c@uni.edu.sa", phone: "0500000010" });
-  return added && db.borrowers.length === n + 1;
+  const formData = { name:"Test Student", studentId:"441999", email:"test@uni.edu.sa", phone:"0500000009" };
+  submit(q("#rf"), formData);
+  assert(txt("#rt").includes("Test Student"), "Registered student missing");
+  submit(q("#rf"), { ...formData, name:"Copy" });
+  equal(saved().borrowers.length, n + 1, "Borrower count");
+  assert(txt("#toast").includes("already registered"), "No duplicate warning");
 });
-check("TC-08", "Admin approves a request (due in 14 days) and records the return", () => {
-  go("#/admin/loans");
-  const loan = db.loans.find(l => l.status === "Requested" && book(l.bookId).title === "Clean Code");
-  q(`[data-a="${loan.id}"]`).click();
-  const approved = loan.status === "Borrowed" && loan.due === addDays(today(), 14);
-  q(`[data-ret="${loan.id}"]`).click();
-  return approved && loan.status === "Returned";
+check("TC-08", "Approval starts a 14-day loan and return releases the reserved copy", () => {
+  admin("loans");
+  const free = available(book("BK2"));
+  q('[data-a="L3"]').click();
+  equal(storedLoan("L3").status, "Borrowed", "Approval");
+  equal(storedLoan("L3").due, plusDays(today(), 14), "Due date");
+  equal(available(book("BK2")), free, "Copy count after approval");
+  q('[data-ret="L3"]').click();
+  equal(storedLoan("L3").status, "Returned", "Return");
+  equal(storedLoan("L3").returned, today(), "Return date");
+  equal(available(book("BK2")), free + 1, "Free copies");
 });
-check("TC-09", "Dashboard counts match the loan data", () => {
-  go("#/admin/dashboard");
-  const n = qa(".stat .n").map(x => +x.textContent);
-  return n[0] === db.books.length && n[1] === db.loans.filter(l => l.status === "Borrowed").length
-    && n[2] === db.loans.filter(l => l.status === "Requested").length && n[3] === db.loans.filter(isOverdue).length;
+check("TC-09", "Dashboard counters agree with the underlying library records", () => {
+  admin();
+  const expected = [db.books.length, ...["Borrowed", "Requested"].map(s => db.loans.filter(l => l.status === s).length),
+    db.loans.filter(l => l.status === "Borrowed" && l.due && l.due < today()).length];
+  equal(qa(".stat .n").map(x => +x.textContent).join(), expected.join(), "Dashboard totals");
 });
-check("TC-10", "Borrower cannot open admin pages", () => {
-  login("s441001", "1234"); go("#/admin/books");
-  return q("main h1").textContent === "Browse books";
+check("TC-10", "A student cannot access the admin books page by URL", () => {
+  student("441001");
+  go("#/admin/books");
+  equal(txt("main h1"), "Browse books", "Restricted route");
+  assert(!q("#bf") && !q('[href="#/admin/books"]'), "Admin controls visible");
 });
-
-check("TC-11", "Reset restores the original library and all demo logins", () => {
-  setSession(null); route();
-  db.books.pop();
-  db.borrowers[0].name = "Changed name";
-  db.loans = [];
-  save();
-  q("#resetDemo").click();
-  const original = JSON.stringify(SEED);
-  if (JSON.stringify(db) !== original || localStorage.getItem(KEY) !== original) return false;
-  return DEMO_ACCOUNTS.every(account => {
-    login(account.username, account.password);
-    return getSession()?.username === account.username && !!q("main");
-  });
-});
-
-function fresh() { db = structuredClone(SEED); save(); }
-
-check("TC-12", "Borrower cancels a Requested loan and the copy is freed", () => {
-  fresh(); login("s441002", "1234"); go("#/me/loans");
-  const l = db.loans.find(x => x.id === "L3");
-  q('[data-cancel="L3"]').click();
-  return l.status === "Cancelled" && !q('[data-cancel="L3"]') && available(book("BK2")) === 2;
-});
-check("TC-13", "Loan can be renewed once for 14 days; overdue loan cannot be renewed", () => {
-  fresh(); login("s441001", "1234"); go("#/me/loans");
-  const l = db.loans.find(x => x.id === "L2"), old = l.due;
-  const overdueBlocked = !q('[data-renew="L1"]');
-  q('[data-renew="L2"]').click();
-  return overdueBlocked && l.due === addDays(old, 14) && l.renewed === true && !q('[data-renew="L2"]') && !canRenew(l);
-});
-check("TC-14", "Red alert for overdue and yellow alert for due within 3 days", () => {
-  fresh(); login("s441001", "1234"); go("#/me/loans");
-  return !!q(".alert.bad") && !!q(".alert.warn") && qa("tr.row-bad").length === 1 && qa("tr.row-warn").length === 1;
-});
-check("TC-15", "Student cannot hold more than 3 books and sees a limit message", () => {
-  fresh(); login("s441002", "1234");
-  q("[data-b]:not([disabled])").click(); q("[data-b]:not([disabled])").click();
-  const n = myActive("B2");
-  const msg = q(".alert.warn")?.textContent.includes("limit of 3");
-  const allDisabled = qa("[data-b]").every(b => b.disabled);
-  db.loans.push({ id: "X", bookId: "BK8", borrowerId: "B2", requested: today(), due: "", status: "Requested" });
-  return n === 3 && msg && allDisabled && borrowBlock("B2") === "limit";
-});
-check("TC-16", "Student with an overdue book cannot request new books", () => {
-  fresh(); login("s441001", "1234");
-  return !!q(".alert.bad") && qa("[data-b]").every(b => b.disabled) && borrowBlock("B1") === "overdue";
-});
-check("TC-17", "PDF books are in the catalog and open in the reader", () => {
-  fresh();
-  const pdfs = db.books.filter(b => /^assets\/books\/.+\.pdf$/.test(b.pdfUrl || ""));
-  openReader(pdfs[0].id);
-  const ok = !!q(".reader-box iframe[src$='.pdf']");
-  q("#closeReader").click();
-  return pdfs.length >= 3 && ok;
-});
-
-check("TC-18", "Admin edits a borrower; a duplicate student ID is rejected", () => {
-  fresh(); login("admin", "admin123"); go("#/admin/borrowers");
-  qa("#rt tr").find(r => r.textContent.includes("Khalid Omar")).querySelector("[data-e]").click();
-  submit(q("#rf"), { name: "Khalid O. Saleh", phone: "0599999999" });
-  const edited = borrower("B3").name === "Khalid O. Saleh" && borrower("B3").phone === "0599999999" && db.borrowers.length === 3;
-  qa("#rt tr").find(r => r.textContent.includes("Khalid O. Saleh")).querySelector("[data-e]").click();
-  submit(q("#rf"), { studentId: "441001" });
-  return edited && borrower("B3").studentId === "441003";
-});
-check("TC-19", "A student with an active loan cannot be deleted; one without can", () => {
-  fresh(); login("admin", "admin123"); go("#/admin/borrowers");
-  q('[data-d="B1"]').click();
-  const kept = !!borrower("B1");
-  q('[data-d="B3"]').click();
-  return kept && !borrower("B3") && db.borrowers.length === 2 && db.loans.some(l => l.id === "L4");
-});
-check("TC-20", "Admin resets a student's password to 1234", () => {
-  fresh(); borrower("B2").password = "changed"; save();
-  login("s441002", "1234");
-  const blocked = !q("main");
-  login("admin", "admin123"); go("#/admin/borrowers");
-  q('[data-pw="B2"]').click();
-  login("s441002", "1234");
-  return blocked && borrower("B2").password === "1234" && getSession()?.borrowerId === "B2";
-});
-check("TC-21", "Loan history shows current and previous loans and times late", () => {
-  fresh(); login("admin", "admin123"); go("#/admin/borrowers");
-  q('[data-h="B1"]').click();
-  const n1 = qa(".hist-n .n").map(x => +x.textContent);
-  q('[data-h="B3"]').click();
-  const n3 = qa(".hist-n .n").map(x => +x.textContent);
-  return n1.join() === "2,0,1" && n3.join() === "0,1,1" && q("#hist").textContent.includes("Returned late");
-});
-check("TC-22", "Admin records a loan directly; the same rules as requests apply", () => {
-  fresh(); login("admin", "admin123"); go("#/admin/loans");
-  const n = db.loans.length;
-  q("#df-s").value = "B1"; q("#df-b").value = "BK3"; q("#df").dispatchEvent(new Event("submit", { cancelable: true }));
-  const blocked = db.loans.length === n && q("#df-err").textContent.includes("overdue");
-  q("#df-s").value = "B3"; q("#df-b").value = "BK3"; q("#df").dispatchEvent(new Event("submit", { cancelable: true }));
-  const l = db.loans[db.loans.length - 1];
-  return blocked && db.loans.length === n + 1 && l.borrowerId === "B3" && l.status === "Borrowed" && l.due === addDays(today(), 14) && available(book("BK3")) === 1;
-});
-check("TC-23", "Loans export to CSV with a header, one row per loan and safe cells", () => {
-  fresh();
-  borrower("B2").name = '=HYPERLINK("x"), Sara';
-  const csv = loansCSV(db.loans).replace(/^﻿/, "");
-  const lines = csv.split("\r\n");
-  return lines.length === db.loans.length + 1 && lines[0].startsWith("Loan ID,Book,") && lines.some(x => x.includes('"\'=HYPERLINK(""x""), Sara"')) && lines.some(x => x.endsWith(",Overdue"));
-});
-check("TC-24", "Dashboard lists the 5 most requested books in order", () => {
-  fresh();
-  ["BK2", "BK2", "BK6", "BK6"].forEach((b, i) => db.loans.push({ id: "T" + i, bookId: b, borrowerId: "B3", requested: today(), due: "", status: "Cancelled" }));
-  save(); login("admin", "admin123"); go("#/admin/dashboard");
-  const items = qa(".top5 li");
-  return items.length === 5 && items[0].textContent.includes("Clean Code") && items[0].textContent.includes("3 requests") && items[1].textContent.includes("Introduction to Algorithms");
-});
-check("TC-25", "A newly registered student can sign in with the default password", () => {
-  fresh(); login("admin", "admin123"); go("#/admin/borrowers");
-  submit(q("#rf"), { name: "New Student", studentId: "441777", email: "n@uni.edu.sa", phone: "0500000077" });
-  login("s441777", "1234");
-  return q("main h1")?.textContent === "Browse books" && q(".adm-id b").textContent === "New Student";
-});
-
-check("TC-26", "Profile is the third borrower tab", () => {
-  fresh(); login("s441001", "1234");
-  const links = qa(".adm-nav a");
-  go("#/me/profile");
-  return links.length === 3 && links[2].getAttribute("href") === "#/me/profile" && q("main h1").textContent === "My profile" && q(".adm-nav .on").getAttribute("aria-current") === "page";
-});
-check("TC-27", "Registered student sees their own current details", () => {
-  fresh(); login("admin", "admin123"); go("#/admin/borrowers");
-  submit(q("#rf"), { name: "Profile Student", studentId: "441777", email: "profile@uni.edu.sa", phone: "0500000077" });
-  login("s441777", "1234"); go("#/me/profile");
-  return qa(".profile-details dd").map(x => x.textContent).join("|") === "Profile Student|441777|profile@uni.edu.sa|0500000077";
-});
-function profilePassword(oldPassword, newPassword, confirmPassword) {
-  submit(q("#pf"), { oldPassword, newPassword, confirmPassword });
-}
-check("TC-28", "Incorrect current password is rejected", () => {
-  fresh(); login("s441001", "1234"); go("#/me/profile");
-  profilePassword("wrong", "NEWPASS8", "NEWPASS8");
-  return q("#pf-err").textContent.includes("incorrect") && borrower("B1").password === "1234";
-});
-check("TC-29", "Mismatched new passwords are rejected", () => {
-  profilePassword("1234", "NEWPASS8", "different");
-  return q("#pf-err").textContent.includes("do not match") && borrower("B1").password === "1234";
-});
-check("TC-30", "Empty and whitespace-only passwords are rejected", () => {
-  profilePassword("1234", "", "");
-  const empty = q("#pf-err").textContent.includes("Enter a new password");
-  profilePassword("1234", "   ", "   ");
-  return empty && q("#pf-err").textContent.includes("Enter a new password") && borrower("B1").password === "1234";
-});
-check("TC-31", "Password change succeeds, clears fields and preserves session", () => {
-  profilePassword("1234", "NEWPASS8", "NEWPASS8");
-  return borrower("B1").password === "NEWPASS8" && borrower("B2").password === "1234" && getSession().borrowerId === "B1" && q("#pf-status").textContent.includes("successfully") && qa("#pf input").every(x => !x.value);
-});
-check("TC-32", "Old password is rejected and the new password is accepted", () => {
-  login("s441001", "1234");
-  const blocked = !!q("#err") && !q("main");
-  login("s441001", "NEWPASS8");
-  return blocked && getSession()?.borrowerId === "B1";
-});
-check("TC-33", "New password survives reloading saved data", () => {
-  db = load(); login("s441001", "NEWPASS8"); go("#/me/profile");
-  return getSession()?.borrowerId === "B1" && borrower("B1").password === "NEWPASS8" && q("main h1").textContent === "My profile";
-});
-check("TC-34", "Admin can reset a changed password", () => {
-  login("admin", "admin123"); go("#/admin/borrowers"); q('[data-pw="B1"]').click();
-  login("s441001", "NEWPASS8"); const blocked = !q("main");
-  login("s441001", "1234");
-  return blocked && getSession()?.borrowerId === "B1";
-});
-check("TC-35", "Profile requires a valid borrower session", () => {
-  setSession(null); go("#/me/profile"); const loggedOut = !!q("#lf") && !q("#pf");
-  login("admin", "admin123"); go("#/me/profile"); const adminBlocked = q("main h1").textContent === "Dashboard" && !q("#pf");
-  login("s441003", "1234"); db.borrowers = db.borrowers.filter(b => b.id !== "B3"); go("#/me/profile");
-  return loggedOut && adminBlocked && !!q("#lf") && !getSession();
-});
-check("TC-36", "Failed password storage restores the old password", () => {
-  fresh(); login("s441001", "1234"); go("#/me/profile");
-  const original = Storage.prototype.setItem;
-  try {
-    Storage.prototype.setItem = function () { throw new Error("Storage unavailable"); };
-    profilePassword("1234", "NEWPASS8", "NEWPASS8");
-    return borrower("B1").password === "1234" && q("#pf-err").textContent.includes("Could not save");
-  } finally { Storage.prototype.setItem = original; }
-});
-check("TC-37", "Updated student data is read from the borrower record and escaped", () => {
-  fresh(); login("s441001", "1234"); borrower("B1").name = "<b>Updated</b>"; go("#/me/profile");
-  return q(".profile-details dd").textContent === "<b>Updated</b>" && !q(".profile-details dd b") && q(".adm-id b").textContent === "<b>Updated</b>";
-});
-
-check("TC-38", "New password shorter than 8 characters is rejected", () => {
-  fresh(); login("s441001", "1234"); go("#/me/profile");
-  profilePassword("1234", "ABC1234", "ABC1234");
-  return q("#pf-err").textContent.includes("at least 8") && borrower("B1").password === "1234";
-});
-check("TC-39", "Disallowed characters are rejected without changing the password", () => {
-  fresh(); login("s441001", "1234"); go("#/me/profile");
-  return ["ABC1234a", "ABC1234!", "ABC1234 ", "ABC1234ع", "ABC1234é", "ABC1234١", "ABC1234_", "ABC1234-"].every(p => {
-    profilePassword("1234", p, p);
-    return q("#pf-err").textContent.includes("disallowed") && borrower("B1").password === "1234";
-  });
-});
-check("TC-40", "Every allowed character is accepted", () => {
-  fresh(); login("s441001", "1234"); go("#/me/profile");
-  const passwords = ["ABCDEFGHIJKLMNOPQRSTUVWXYZ", "0123456789@#^<>~|\\/"];
-  let previous = "1234";
-  for (const p of passwords) {
-    profilePassword(previous, p, p);
-    if (borrower("B1").password !== p || !q("#pf-status").textContent.includes("successfully")) return false;
-    login("s441001", p);
-    if (getSession()?.borrowerId !== "B1") return false;
-    go("#/me/profile");
-    previous = p;
-  }
-  return true;
-});
-check("TC-41", "Exactly 8 characters are accepted without requiring character categories", () => {
-  fresh(); login("s441001", "1234"); go("#/me/profile");
-  profilePassword("1234", "12345678", "12345678");
-  return borrower("B1").password === "12345678" && q("#pf-status").textContent.includes("successfully");
-});
-check("TC-42", "Existing passwords still work until the student changes them", () => {
-  fresh(); borrower("B1").password = "legacy"; save();
-  login("s441001", "legacy"); go("#/me/profile");
-  profilePassword("legacy", "NEWPASS8", "NEWPASS8");
-  return borrower("B1").password === "NEWPASS8" && q("#pf-status").textContent.includes("successfully");
-});
-
-check("TC-43", "Exactly 32 characters are accepted", () => {
-  fresh(); login("s441001", "1234"); go("#/me/profile");
-  const p = "A".repeat(32);
-  profilePassword("1234", p, p);
-  login("s441001", p);
-  return borrower("B1").password === p && getSession()?.borrowerId === "B1";
-});
-check("TC-44", "More than 32 characters are rejected without changing the password", () => {
-  fresh(); login("s441001", "1234"); go("#/me/profile");
-  const p = "A".repeat(33);
-  profilePassword("1234", p, p);
-  return q("#pf-err").textContent.includes("at most 32") && borrower("B1").password === "1234";
-});
-check("TC-45", "Existing passwords longer than 32 characters remain usable until changed", () => {
-  fresh(); const p = "A".repeat(33); borrower("B1").password = p; save();
-  login("s441001", p); go("#/me/profile");
-  profilePassword(p, "NEWPASS8", "NEWPASS8");
-  return borrower("B1").password === "NEWPASS8" && q("#pf-status").textContent.includes("successfully");
-});
-
-const passed = results.filter(r => r.ok).length;
-document.getElementById("sum").textContent = `${passed} / ${results.length} tests passed`;
-document.title = `${passed}/${results.length} passed`;
-if (savedLibrary === null) localStorage.removeItem(KEY);
-else localStorage.setItem(KEY, savedLibrary);
-if (savedSession === null) sessionStorage.removeItem("unilib-session");
-else sessionStorage.setItem("unilib-session", savedSession);
 </script>
 </body>
 </html>

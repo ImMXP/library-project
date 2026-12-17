@@ -1,0 +1,56 @@
+/* Scope the test report so that app controls retain their real styles and layout. */
+#results{position:fixed;inset:0;z-index:100;overflow:auto;background:#f4f7f6;color:#183930;font:15px/1.5 "Segoe UI",Arial,sans-serif;direction:ltr;text-align:left}
+#results .qa-wrap{width:min(920px,94%);margin:auto}
+#results header{background:#fff;border-top:4px solid #187652;border-bottom:1px solid #dce6e2}
+#results header .qa-wrap,#results .home,#results nav,#results .heading,#results .tools,#results .summary{display:flex;align-items:center;gap:12px}
+#results header .qa-wrap,#results .heading,#results .summary{justify-content:space-between;flex-wrap:wrap}
+#results .home{font-size:21px;font-weight:bold;color:#104737;text-decoration:none;gap:8px}
+#results .home img{height:32px}
+#results nav a{color:#40665b;font-weight:600;font-size:14px;padding:19px 5px 16px;border-bottom:3px solid transparent;text-decoration:none}
+#results nav a[aria-current],#results nav a:hover{border-color:#bb9044;color:#0d5940}
+#results .heading{margin:30px 0 18px}
+#results .heading small{font-weight:700;font-size:11px;letter-spacing:1.4px;color:#517268}
+#results .heading h1{font-size:clamp(24px,4vw,32px);margin:0;line-height:1.3}
+#results button{background:white;border:1px solid #c4d6d0;color:#1b5744;border-radius:7px;padding:8px 14px;font-weight:600;font-size:14px}
+#results #rerun{background:#146546;color:white;border-color:#146546}
+#results button:focus-visible,#results a:focus-visible{outline:3px solid #cb9c41;outline-offset:3px}
+#results .summary{background:#124d3c;color:#fff;border-radius:10px;padding:16px 20px;gap:8px}
+#results .summary.attention{background:#644515}
+#results #sum{font-size:19px}
+#results #notes{font-size:14px;color:#f0f6f4}
+#results progress{display:block;width:100%;height:5px;border:0;accent-color:#a6e4c8;border-radius:8px;overflow:hidden;margin-top:3px}
+#results progress::-webkit-progress-bar{background:#ffffff40}
+#results progress::-webkit-progress-value{background:#acf1c7}
+#results #list{background:white;border:1px solid #dce6e2;border-radius:10px;list-style:none;padding:0;overflow:hidden}
+#results li{display:grid;grid-template-columns:60px minmax(0,1fr) auto;gap:4px 12px;align-items:center;padding:12px 18px;border-bottom:1px solid #e6eeeb}
+#results li:last-child{border-bottom:0}
+#results li:hover{background:#f8fbfa}
+#results .number{color:#446459;font:600 13px monospace}
+#results .name,#results li small{overflow-wrap:anywhere}
+#results .badge{background:#e3f5eb;color:#16643e;text-align:center;font-size:11px;font-weight:bold;letter-spacing:.5px;padding:4px 9px;border-radius:4px}
+#results li small{grid-column:2/-1;color:#913932;font-size:13px}
+#results .fail{background:#fff9f7}
+#results .fail:focus{outline:2px solid #bd5042;outline-offset:-3px}
+#results .summary button{padding:5px 12px;color:#593c0f;border-color:#fff}
+#results .fail .badge{background:#ffebe7;color:#a3221a}
+#results .skipped .badge{background:#fff1d7;color:#835509}
+#results footer{margin:20px 0;color:#546b63;font-size:13px}
+#results footer a{color:#126347;font-weight:bold}
+@media(max-width:580px){
+  #results{font-size:14px}
+  #results li{grid-template-columns:minmax(0,1fr) auto;padding:11px 14px}
+  #results .name,#results li small{grid-row:2;grid-column:1/-1}
+  #results li small{grid-row:3}
+  #results nav{gap:3px}
+  #results nav a{font-size:13px}
+  #results .heading{margin:18px 0 14px}
+  #results .summary{padding:12px 14px}
+  #results #sum{font-size:17px}
+}
+@media print{
+  #app,#toast,#results .tools,#results nav,#results button{display:none}
+  #results{position:static;overflow:visible;background:white;font-size:12px}
+  #results #list{overflow:visible}
+  #results li{break-inside:avoid;padding:6px}
+  #results .summary,#results .badge{print-color-adjust:exact}
+}

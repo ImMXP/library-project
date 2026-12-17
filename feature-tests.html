@@ -1,0 +1,467 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>UniLib – Sprint 3 feature tests</title>
+<link rel="stylesheet" href="css/style.css">
+<link rel="stylesheet" href="css/i18n.css">
+<link rel="stylesheet" href="qa/report.css">
+</head>
+<body data-suite="features">
+<div id="app" aria-hidden="true"></div>
+<div id="toast" class="toast"></div>
+<div id="results" dir="ltr" lang="en" data-i18n-skip>Loading tests… Keep the qa, css and js folders next to this page.</div>
+<script src="qa/runner.js"></script>
+<script src="js/i18n.js"></script>
+<script src="js/data.js"></script>
+<script src="js/app.js"></script>
+<script>
+// Issue #15 — Requests, loan limits, renewals and alerts.
+check("TC-19", "Only pending requests can be cancelled and cancellation frees the copy", () => {
+  student("441002", "loans");
+  const before = available(book("BK2"));
+  window.confirm = () => false;
+  q('[data-cancel="L3"]').click();
+  equal(loanById("L3").status, "Requested", "Declining confirmation");
+  window.confirm = () => true;
+  q('[data-cancel="L3"]').click();
+  equal(storedLoan("L3").status, "Cancelled", "Saved status");
+  equal(available(book("BK2")), before + 1, "Released copy");
+  assert(!q("[data-cancel]") && !q('.adm-nav a[href="#/me/loans"] em'), "Stale cancel button or badge");
+  student("441001", "loans");
+  assert(!q("[data-cancel]"), "A borrowed book must have no cancel action");
+});
+check("TC-20", "Renewal adds 14 days once and is unavailable for overdue books", () => {
+  student("441001", "loans");
+  const original = loanById("L2").due;
+  assert(!q('[data-renew="L1"]') && q('.row-bad button[disabled]'), "Overdue renewal enabled");
+  q('[data-renew="L2"]').click();
+  equal(storedLoan("L2").due, plusDays(original, 14), "Renewal date");
+  assert(storedLoan("L2").renewed && !canRenew(loanById("L2")), "Second renewal allowed");
+  db = load();
+  go("#/me/loans");
+  assert(!q("[data-renew]") && txt("#mlt").includes("Renewed"), "Renewal did not persist");
+});
+check("TC-21", "Overdue and due-soon alerts mark the correct books in red and yellow", () => {
+  student("441001", "loans");
+  assert(q("#mal .alert.bad") && q("#mal .alert.warn"), "Both alerts are required");
+  equal(qa("#mlt tr.row-bad").length, 1, "Overdue rows");
+  equal(qa("#mlt tr.row-warn").length, 1, "Due-soon rows");
+  equal(txt(".row-bad b"), "Software Engineering", "Overdue book");
+  equal(txt(".row-warn b"), "Calculus: Early Transcendentals", "Due-soon book");
+  equal(getComputedStyle(q("#mal .bad")).backgroundColor, "rgb(253, 240, 240)", "Red alert");
+  equal(getComputedStyle(q("#mal .warn")).backgroundColor, "rgb(255, 248, 225)", "Yellow alert");
+});
+check("TC-22", "Borrowed books and pending requests share a three-book limit", () => {
+  admin("loans");
+  submit(q("#df"), { borrowerId:"B2", bookId:"BK3" });
+  student();
+  equal(myActive("B2"), 2, "One direct loan plus one request");
+  borrowButton("BK6").click();
+  equal(myActive("B2"), 3, "Active titles");
+  assert(txt("#blk .alert.warn").includes("limit of 3"), "No limit warning");
+  assert(qa("[data-b]").length && qa("[data-b]").every(b => b.disabled), "Fourth request enabled");
+  const count = saved().loans.length;
+  borrowButton("BK7").click();
+  equal(saved().loans.length, count, "Fourth request must not be saved");
+  db.loans.push({ id:"extra",bookId:"BK8",borrowerId:"B2",status:"Requested" });
+  equal(borrowBlock("B2"), "limit", "Guard when records exceed the limit");
+});
+check("TC-23", "Returning an overdue book restores the right to request another book", () => {
+  student("441001");
+  assert(q("#blk .bad") && borrowBlock("B1") === "overdue", "Missing overdue warning");
+  assert(qa("[data-b]").length > 0 && qa("[data-b]").every(b => b.disabled), "Some requests are still enabled");
+  admin("loans");
+  q('[data-ret="L1"]').click();
+  student("441001");
+  assert(!q("#blk .bad") && !borrowButton("BK6").disabled, "Student still blocked after return");
+  borrowButton("BK6").click();
+  assert(saved().loans.some(l => l.borrowerId === "B1" && l.bookId === "BK6" && l.status === "Requested"), "Request after return not saved");
+});
+// Issues #5 and #8 — The last copy must be released when a request is rejected.
+check("TC-24", "A rejected request releases its copy and allows a new request", () => {
+  const bookId = "BK5";
+  student();
+  const free = available(book(bookId));
+  assert(free > 0 && !borrowButton(bookId).disabled, "Physics should be available");
+  borrowButton(bookId).click();
+  const pending = saved().loans.find(l => l.borrowerId === "B2" && l.bookId === bookId && l.status === "Requested");
+  assert(pending, "Pending request was not saved");
+  equal(available(book(bookId)), free - 1, "Copies after request");
+
+  admin("loans");
+  q('[data-r="' + pending.id + '"]').click();
+  equal(storedLoan(pending.id).status, "Rejected", "Rejected status");
+  equal(available(book(bookId)), free, "Copies after rejection");
+  student("441002", "loans");
+  q('[data-ms="Rejected"]').click();
+  assert(txt("#mlt").includes(book(bookId).title) && !q("#mlt [data-cancel]"), "Wrong rejection history");
+  go("#/me/catalog");
+  assert(!borrowButton(bookId).disabled, "Another request should be allowed");
+  borrowButton(bookId).click();
+  const history = saved().loans.filter(l => l.borrowerId === "B2" && l.bookId === bookId);
+  equal(history.filter(l => l.status === "Requested").length, 1, "New pending requests");
+  equal(storedLoan(pending.id).status, "Rejected", "Earlier rejection must be retained");
+});
+check("TC-25", "Due-soon warnings include today through day three but exclude day four", () => {
+  student("441001", "loans");
+  for (const offset of [-1,0,1,3,4]) {
+    loanById("L2").due = plusDays(today(), offset);
+    go("#/me/loans");
+    const row = qa("#mlt tr").find(r => r.textContent.includes("Calculus"));
+    equal(row.classList.contains("row-bad"), offset < 0, "Overdue on day " + offset);
+    equal(row.classList.contains("row-warn"), offset >= 0 && offset <= 3, "Warning on day " + offset);
+    equal(!!row.querySelector("[data-renew]"), offset >= 0, "Renewal on day " + offset);
+  }
+});
+check("TC-26", "Cancelling at the limit restores a slot and updates the badge", () => {
+  student();
+  borrowButton("BK5").click();
+  borrowButton("BK6").click();
+  equal(txt('.adm-nav a[href="#/me/loans"] em'), "3", "Initial badge");
+  go("#/me/loans");
+  q('[data-cancel="L3"]').click();
+  equal(txt('.adm-nav a[href="#/me/loans"] em'), "2", "Badge after cancellation");
+  go("#/me/catalog");
+  assert(!borrowButton("BK7").disabled && !q("#blk .alert"), "Limit did not clear");
+  borrowButton("BK7").click();
+  equal(myActive("B2"), 3, "Replacement request");
+});
+
+// Issue #16 — Admin tools. Original merged cases TC-18 to TC-24 were moved here.
+
+check("TC-27", "Admin edits a borrower; a duplicate student ID is rejected", () => {
+  admin("borrowers");
+  qa("#rt tr").find(r => r.textContent.includes("Khalid Omar")).querySelector("[data-e]").click();
+  submit(q("#rf"), { name: "Khalid O. Saleh", phone: "0599999999" });
+  const edited = borrower("B3").name === "Khalid O. Saleh" && borrower("B3").phone === "0599999999" && db.borrowers.length === 3;
+  qa("#rt tr").find(r => r.textContent.includes("Khalid O. Saleh")).querySelector("[data-e]").click();
+  submit(q("#rf"), { studentId: "441001" });
+  return edited && borrower("B3").studentId === "441003";
+});
+
+check("TC-28", "A student with an active loan or request cannot be deleted; one without can", () => {
+  admin("borrowers");
+  q('[data-d="B1"]').click();
+  q('[data-d="B2"]').click();
+  const kept = !!borrower("B1") && !!borrower("B2");
+  q('[data-d="B3"]').click();
+  assert(kept && !borrower("B3") && db.borrowers.length === 2, "Incorrect student deletion");
+  assert(saved().loans.some(l => l.id === "L4"), "Returned loan history was deleted");
+  db = load();
+  login("s441003");
+  assert(q("#lf") && !getSession() && txt("#err").includes("Invalid"), "Deleted student could sign in");
+});
+
+check("TC-29", "Admin resets a student's password to 1234", () => {
+  borrower("B2").password = "changed"; save();
+  login("s441002", "1234");
+  const blocked = !q("main");
+  admin("borrowers");
+  q('[data-pw="B2"]').click();
+  login("s441002", "1234");
+  return blocked && borrower("B2").password === "1234" && getSession()?.borrowerId === "B2";
+});
+
+check("TC-30", "Loan history shows current and previous loans and times late", () => {
+  admin("borrowers");
+  q('[data-h="B1"]').click();
+  const n1 = qa(".hist-n .n").map(x => +x.textContent);
+  q('[data-h="B3"]').click();
+  const n3 = qa(".hist-n .n").map(x => +x.textContent);
+  return n1.join() === "2,0,1" && n3.join() === "0,1,1" && q("#hist").textContent.includes("Returned late");
+});
+
+check("TC-31", "Admin records a loan directly; the same rules as requests apply", () => {
+  admin("loans");
+  const n = db.loans.length;
+  submit(q("#df"), { borrowerId:"B1", bookId:"BK3" });
+  const blocked = db.loans.length === n && q("#df-err").textContent.includes("overdue");
+  submit(q("#df"), { borrowerId:"B3", bookId:"BK3" });
+  const l = db.loans[db.loans.length - 1];
+  return blocked && db.loans.length === n + 1 && l.borrowerId === "B3" && l.status === "Borrowed" && l.due === plusDays(today(), 14) && available(book("BK3")) === 1;
+});
+
+check("TC-32", "Loans export to CSV with a header, one row per loan and safe cells", () => {
+  borrower("B2").name = '=HYPERLINK("x"), Sara';
+  const csv = loansCSV(db.loans).replace(/^﻿/, "");
+  const lines = csv.split("\r\n");
+  return lines.length === db.loans.length + 1 && lines[0].startsWith("Loan ID,Book,") && lines.some(x => x.includes('"\'=HYPERLINK(""x""), Sara"')) && lines.some(x => x.endsWith(",Overdue"));
+});
+
+check("TC-33", "Dashboard lists the 5 most requested books in order", () => {
+  ["BK2", "BK2", "BK6", "BK6"].forEach((b, i) => db.loans.push({ id: "T" + i, bookId: b, borrowerId: "B3", requested: today(), due: "", status: "Cancelled" }));
+  save(); admin();
+  const items = qa(".top5 li");
+  equal(items.length, 5, "Ranking length");
+  equal(qa(".top-t b").map(b => b.textContent).join("|"), ["Clean Code","Introduction to Algorithms","Calculus: Early Transcendentals","Principles of Physics","Software Engineering"].join("|"), "Title order");
+  equal(qa(".top-n").map(x => parseInt(x.textContent)).join(), "3,2,1,1,1", "Request totals");
+});
+
+check("TC-34", "Direct loans enforce student selection, duplicates, availability and the limit", () => {
+  admin("loans");
+  const original = db.loans.length;
+  function attempt(s,b,expected) {
+    submit(q("#df"), {borrowerId:s, bookId:b});
+    assert(txt("#df-err").includes(expected), "Expected " + expected + ", received " + txt("#df-err"));
+  }
+  attempt("", "BK5", "Choose a student");
+  attempt("B2", "", "Choose a book");
+  attempt("B2", "BK2", "already has");
+  equal(db.loans.length, original, "Invalid direct loans");
+  submit(q("#df"), {borrowerId:"B2",bookId:"BK5"});
+  assert(!q('#df-b option[value="BK5"]'), "Last available copy still offered");
+  assert(directLoanBlock("B3","BK5").includes("No copies"), "No-copies guard");
+  submit(q("#df"), {borrowerId:"B2",bookId:"BK6"});
+  attempt("B2","BK8","limit of 3");
+  equal(saved().loans.length, original + 2, "Only two direct loans allowed");
+});
+check("TC-35", "CSV export respects the status filter and ignores empty searches", () => {
+  admin("loans");
+  const original = downloadFile;
+  const downloads = [];
+  try {
+    downloadFile = (name, text, type) => downloads.push({name, text, type});
+    q('[data-s="Requested"]').click();
+    q("#csv").click();
+    equal(downloads.length, 1, "CSV download");
+    const file = downloads[0];
+    assert(file.name.endsWith(".csv") && file.type.startsWith("text/csv"), "Wrong file type");
+    const rows = file.text.split("\r\n");
+    equal(rows.length, 2, "Header and one pending request");
+    assert(rows[1].startsWith("L3,Clean Code,") && rows[1].endsWith(",Requested"), "Wrong exported record");
+    typeInto("#lq", "No such borrower");
+    q("#csv").click();
+    equal(downloads.length, 1, "Empty export");
+    equal(txt("#toast"), "No loans to export.", "Empty export notice");
+  } finally { downloadFile = original; }
+});
+
+// Issue #17 — Registered borrowers, profiles and password rules. Former TC-25 to TC-45.
+
+check("TC-36", "A newly registered student can sign in with the default password", () => {
+  admin("borrowers");
+  submit(q("#rf"), { name: "New Student", studentId: "441777", email: "n@uni.edu.sa", phone: "0500000077" });
+  q("#logout").click();
+  assert(q('#lf #u') && q('#lf #p') && q('#lf #err'), "Login controls are missing");
+  login("441777", "1234");
+  assert(!getSession(), "Student ID without the s prefix was accepted");
+  login("s441777", "1234");
+  return q("main h1")?.textContent === "Browse books" && q(".adm-id b").textContent === "New Student";
+});
+
+check("TC-37", "Profile is the third borrower tab", () => {
+  login("s441001", "1234");
+  const links = qa(".adm-nav a");
+  go("#/me/profile");
+  return links.length === 3 && links[2].getAttribute("href") === "#/me/profile" && q("main h1").textContent === "My profile" && q(".adm-nav .on").getAttribute("aria-current") === "page";
+});
+
+check("TC-38", "Registered student sees their own current details", () => {
+  admin("borrowers");
+  submit(q("#rf"), { name: "Profile Student", studentId: "441777", email: "profile@uni.edu.sa", phone: "0500000077" });
+  login("s441777", "1234"); go("#/me/profile");
+  return qa(".profile-details dd").map(x => x.textContent).join("|") === "Profile Student|441777|profile@uni.edu.sa|0500000077";
+});
+
+function profilePassword(oldPassword, newPassword, confirmPassword) {
+  submit(q("#pf"), { oldPassword, newPassword, confirmPassword });
+}
+function setChangedPassword() {
+  student("441001", "profile");
+  profilePassword("1234", "NEWPASS8", "NEWPASS8");
+  equal(storedStudentPassword(), "NEWPASS8", "Changed password setup");
+}
+function storedStudentPassword() {
+  return saved().borrowers.find(b => b.id === "B1").password;
+}
+
+check("TC-39", "Incorrect current password is rejected", () => {
+  student("441001", "profile");
+  profilePassword("wrong", "NEWPASS8", "NEWPASS8");
+  return q("#pf-err").textContent.includes("incorrect") && borrower("B1").password === "1234";
+});
+
+check("TC-40", "Mismatched new passwords are rejected", () => {
+  student("441001", "profile");
+  profilePassword("1234", "NEWPASS8", "different");
+  return q("#pf-err").textContent.includes("do not match") && borrower("B1").password === "1234";
+});
+
+check("TC-41", "Empty and whitespace-only passwords are rejected", () => {
+  student("441001", "profile");
+  profilePassword("1234", "", "");
+  const empty = q("#pf-err").textContent.includes("Enter a new password");
+  profilePassword("1234", "   ", "   ");
+  return empty && q("#pf-err").textContent.includes("Enter a new password") && borrower("B1").password === "1234";
+});
+
+check("TC-42", "Password change succeeds, clears fields and preserves session", () => {
+  student("441001", "profile");
+  profilePassword("1234", "NEWPASS8", "NEWPASS8");
+  return borrower("B1").password === "NEWPASS8" && borrower("B2").password === "1234" && getSession().borrowerId === "B1" && q("#pf-status").textContent.includes("successfully") && qa("#pf input").every(x => !x.value);
+});
+
+check("TC-43", "Old password is rejected and the new password is accepted", () => {
+  setChangedPassword();
+  login("s441001", "1234");
+  const blocked = !!q("#err") && !q("main");
+  login("s441001", "NEWPASS8");
+  return blocked && getSession()?.borrowerId === "B1";
+});
+
+check("TC-44", "New password survives reloading saved data", () => {
+  setChangedPassword();
+  db = load(); login("s441001", "NEWPASS8"); go("#/me/profile");
+  return getSession()?.borrowerId === "B1" && borrower("B1").password === "NEWPASS8" && q("main h1").textContent === "My profile";
+});
+
+check("TC-45", "Admin can reset a changed password", () => {
+  setChangedPassword();
+  admin("borrowers"); q('[data-pw="B1"]').click();
+  login("s441001", "NEWPASS8"); const blocked = !q("main");
+  login("s441001", "1234");
+  return blocked && getSession()?.borrowerId === "B1";
+});
+
+check("TC-46", "Profile requires a valid borrower session", () => {
+  setSession(null); go("#/me/profile"); const loggedOut = !!q("#lf") && !q("#pf");
+  login("admin", "admin123"); go("#/me/profile"); const adminBlocked = q("main h1").textContent === "Dashboard" && !q("#pf");
+  login("s441003", "1234"); db.borrowers = db.borrowers.filter(b => b.id !== "B3"); go("#/me/profile");
+  return loggedOut && adminBlocked && !!q("#lf") && !getSession();
+});
+
+check("TC-47", "Failed password storage restores the old password", () => {
+  student("441001", "profile");
+  const original = localStorage.setItem;
+  try {
+    localStorage.setItem = function () { throw new Error("Storage unavailable"); };
+    profilePassword("1234", "NEWPASS8", "NEWPASS8");
+    return borrower("B1").password === "1234" && q("#pf-err").textContent.includes("Could not save");
+  } finally { localStorage.setItem = original; }
+});
+
+check("TC-48", "Updated student data is read from the borrower record and escaped", () => {
+  login("s441001", "1234"); borrower("B1").name = "<b>Updated</b>"; go("#/me/profile");
+  return q(".profile-details dd").textContent === "<b>Updated</b>" && !q(".profile-details dd b") && q(".adm-id b").textContent === "<b>Updated</b>";
+});
+
+check("TC-49", "New password shorter than 8 characters is rejected", () => {
+  student("441001", "profile");
+  profilePassword("1234", "ABC1234", "ABC1234");
+  return q("#pf-err").textContent.includes("at least 8") && borrower("B1").password === "1234";
+});
+
+check("TC-50", "Disallowed characters are rejected without changing the password", () => {
+  student("441001", "profile");
+  return ["ABC1234a", "ABC1234!", "ABC1234 ", "ABC1234ع", "ABC1234é", "ABC1234١", "ABC1234_", "ABC1234-"].every(p => {
+    profilePassword("1234", p, p);
+    return q("#pf-err").textContent.includes("disallowed") && borrower("B1").password === "1234";
+  });
+});
+
+check("TC-51", "Every allowed character is accepted", () => {
+  student("441001", "profile");
+  const passwords = ["ABCDEFGHIJKLMNOPQRSTUVWXYZ", "0123456789@#^<>~|\\/"];
+  let previous = "1234";
+  for (const p of passwords) {
+    profilePassword(previous, p, p);
+    if (borrower("B1").password !== p || !q("#pf-status").textContent.includes("successfully")) return false;
+    login("s441001", p);
+    if (getSession()?.borrowerId !== "B1") return false;
+    go("#/me/profile");
+    previous = p;
+  }
+  return true;
+});
+
+check("TC-52", "Exactly 8 characters are accepted without requiring character categories", () => {
+  student("441001", "profile");
+  profilePassword("1234", "12345678", "12345678");
+  return borrower("B1").password === "12345678" && q("#pf-status").textContent.includes("successfully");
+});
+
+check("TC-53", "Existing passwords still work until the student changes them", () => {
+  borrower("B1").password = "legacy"; save();
+  login("s441001", "legacy"); go("#/me/profile");
+  profilePassword("legacy", "NEWPASS8", "NEWPASS8");
+  return borrower("B1").password === "NEWPASS8" && q("#pf-status").textContent.includes("successfully");
+});
+
+check("TC-54", "Exactly 32 characters are accepted", () => {
+  student("441001", "profile");
+  const p = "A".repeat(32);
+  profilePassword("1234", p, p);
+  login("s441001", p);
+  return borrower("B1").password === p && getSession()?.borrowerId === "B1";
+});
+
+check("TC-55", "More than 32 characters are rejected without changing the password", () => {
+  student("441001", "profile");
+  const p = "A".repeat(33);
+  profilePassword("1234", p, p);
+  return q("#pf-err").textContent.includes("at most 32") && borrower("B1").password === "1234";
+});
+
+check("TC-56", "Existing passwords longer than 32 characters remain usable until changed", () => {
+  const p = "A".repeat(33); borrower("B1").password = p; save();
+  login("s441001", p); go("#/me/profile");
+  profilePassword(p, "NEWPASS8", "NEWPASS8");
+  return borrower("B1").password === "NEWPASS8" && q("#pf-status").textContent.includes("successfully");
+});
+
+// Preserve the demo reset check from the original combined test page.
+
+check("TC-57", "Reset restores the original library and all demo logins", () => {
+  setSession(null); route();
+  db.books.pop();
+  db.borrowers[0].name = "Changed name";
+  db.loans = [];
+  save();
+  q("#resetDemo").click();
+  const original = JSON.stringify(SEED);
+  if (JSON.stringify(db) !== original || localStorage.getItem(KEY) !== original) return false;
+  return DEMO_ACCOUNTS.every(account => {
+    login(account.username, account.password);
+    return getSession()?.username === account.username && !!q("main");
+  });
+});
+
+// Regression reported during Issue #19. Verify the displayed label, not just the saved status.
+// The other pending request is a control against replacing every label with "Borrowed".
+check("TC-58", "Browse books shows Borrowed after approval and Requested only for pending requests", () => {
+  const id = "BK5"; // Principles of Physics
+  const pendingId = "BK2"; // Clean Code stays pending
+  student("441002");
+  const borrowerId = getSession().borrowerId;
+  const button = borrowButton(id);
+  assert(button && !button.disabled, "Sara should be able to request Physics");
+  button.click();
+  const request = saved().loans.find(l => l.borrowerId === borrowerId && l.bookId === id && l.status === "Requested");
+  assert(request, "The new request was not saved");
+  equal(borrowButton(id).textContent.trim(), "Requested", "Catalog before approval");
+  assert(borrowButton(id).disabled, "Duplicate request allowed");
+
+  admin("loans");
+  const approve = q('[data-a="' + request.id + '"]');
+  assert(approve, "The admin could not find Sara's request");
+  approve.click();
+  equal(storedLoan(request.id).status, "Borrowed", "Saved status after approval");
+
+  db = load();
+  student("441002", "loans");
+  const row = qa("#mlt tr").find(r => r.querySelector("b")?.textContent === book(id).title);
+  assert(row, "Approved book missing from My loans");
+  equal(row.querySelector(".pill").textContent.trim(), "Borrowed", "My loans after approval");
+  go("#/me/catalog");
+  const pending = borrowButton(pendingId);
+  const approved = borrowButton(id);
+  assert(pending && approved, "Catalog buttons missing after sign-in");
+  equal(pending.textContent.trim(), "Requested", "Clean Code is still pending");
+  assert(pending.disabled && approved.disabled, "An active title can be requested twice");
+  equal(approved.textContent.trim(), "Borrowed", "Browse books after approval of Principles of Physics");
+});
+</script>
+</body>
+</html>
